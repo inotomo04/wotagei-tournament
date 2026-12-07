@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>トーナメント管理</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#1b2638;--line:#344258;--accent:#72a7ff;--muted:#aab6c8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f7fb;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px 48px}
+header{margin:8px 0 24px}h1{font-size:25px;margin:0 0 8px}p{color:var(--muted);line-height:1.6;margin:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin:16px 0}
+label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
+input{width:100%;background:#0f1724;color:white;border:1px solid var(--line);border-radius:10px;padding:13px;font-size:16px}
+button{border:0;border-radius:11px;padding:12px 16px;font-size:15px;font-weight:650;background:var(--accent);color:#101827}
+button.secondary{background:#344258;color:white}button.danger{background:#63333d;color:white}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.event{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.event:last-child{border-bottom:0}.event strong{display:block;margin-bottom:4px}.event small{color:var(--muted)}
+.empty{padding:20px 0;color:var(--muted);text-align:center}
+.notice{font-size:13px;color:var(--muted);margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>トーナメント管理</h1><p>大会を作成・保存するための管理アプリです。</p></header>
+<section class="panel">
+<h2 style="font-size:18px;margin:0">新しい大会を作成</h2>
+<label for="eventName">大会名</label>
+<input id="eventName" maxlength="60" placeholder="例：ヲタ芸バトル vol.1">
+<div class="actions"><button id="createBtn">大会を作成</button></div>
+<p class="notice">大会データはこのブラウザ内に保存されます。</p>
+</section>
+<section class="panel">
+<h2 style="font-size:18px;margin:0 0 8px">保存済みの大会</h2>
+<div id="eventList" class="empty">まだ大会がありません。</div>
+</section>
+<section class="panel" id="detail" hidden>
+<h2 id="detailTitle" style="font-size:18px;margin:0 0 8px"></h2>
+<p id="detailInfo"></p>
+<div class="actions"><button class="secondary" id="renameBtn">大会名を変更</button><button class="danger" id="deleteBtn">この大会を削除</button></div>
+</section>
+</main>
+<script>
+const KEY='wotagei-tournament-events-v1';
+let events=[];
+let selectedId=null;
+function load(){try{events=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(events))events=[];}catch{events=[];}render();}
+function save(){localStorage.setItem(KEY,JSON.stringify(events));render();}
+function render(){
+ const list=document.getElementById('eventList');
+ if(!events.length){list.className='empty';list.textContent='まだ大会がありません。';}
+ else{list.className='';list.innerHTML='';events.forEach(e=>{
+  const row=document.createElement('div');row.className='event';
+  const info=document.createElement('div');const name=document.createElement('strong');name.textContent=e.name;
+  const small=document.createElement('small');small.textContent='作成日：'+new Date(e.createdAt).toLocaleDateString('ja-JP');
+  info.append(name,small);const btn=document.createElement('button');btn.className='secondary';btn.textContent='開く';btn.onclick=()=>selectEvent(e.id);
+  row.append(info,btn);list.append(row);
+ });}
+ const detail=document.getElementById('detail');const selected=events.find(e=>e.id===selectedId);
+ detail.hidden=!selected;
+ if(selected){document.getElementById('detailTitle').textContent=selected.name;document.getElementById('detailInfo').textContent='大会データは保存済みだよ。次の段階でチーム登録・トーナメント表を追加するよ。';}
+}
+function selectEvent(id){selectedId=id;render();}
+document.getElementById('createBtn').onclick=()=>{
+ const input=document.getElementById('eventName');const name=input.value.trim();
+ if(!name){alert('大会名を入力してね。');input.focus();return;}
+ const event={id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),name,createdAt:new Date().toISOString(),teams:[],matches:[],bonusHistory:[]};
+ events.unshift(event);selectedId=event.id;input.value='';save();
+};
+document.getElementById('renameBtn').onclick=()=>{
+ const e=events.find(x=>x.id===selectedId);if(!e)return;
+ const name=prompt('新しい大会名を入力してね。',e.name);
+ if(name&&name.trim()){e.name=name.trim();save();}
+};
+document.getElementById('deleteBtn').onclick=()=>{
+ const e=events.find(x=>x.id===selectedId);if(!e)return;
+ if(confirm('「'+e.name+'」を削除する？この操作は取り消せないよ。')){events=events.filter(x=>x.id!==selectedId);selectedId=null;save();}
+};
+load();
+</script>
+</body>
+</html>
