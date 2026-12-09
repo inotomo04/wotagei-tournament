@@ -27,7 +27,9 @@ try{ if(typeof history !== 'undefined' && 'scrollRestoration' in history){ histo
      JS（touch/gestureイベント）によるピンチズーム処理にも影響しない。
    - -webkit-touch-callout / user-select の抑止も入力欄以外に適用する。
      ただし出力画像（.export-preview）だけは「長押しで保存」の導線を残すため、
-     コールアウトを既定に戻す（クラス指定の方が全体指定より優先される）。 */
+     コールアウトを既定に戻す（クラス指定の方が全体指定より優先される）。
+     またトーナメント表のチーム名（.tname）だけは、名前を確認・コピーしたい
+     場面があるため、選択とコールアウト（コピー）を可能に戻す。 */
 html,body{touch-action:manipulation;}
 *:not(input):not(textarea):not(select){
   touch-action:manipulation;
@@ -41,6 +43,13 @@ input,textarea,select{
   user-select:text;
 }
 .export-preview{-webkit-touch-callout:default;}
+/* チーム名だけは選択・コピペできるように戻す（上の全体抑止より特異度で優先）。
+   .match の user-select:none 配下でも、この要素自体の指定で選択可能になる */
+.match .team-row .tname{
+  -webkit-touch-callout:default;
+  -webkit-user-select:text;
+  user-select:text;
+}
 /* 引っ張って更新（プルリフレッシュ）時のオーバースクロール領域を出さない。
    万一バウンス領域が見えても色の段差が出ないよう、htmlにもアプリ背景と同色を指定する */
 html{background:#101827; overscroll-behavior:none;}
@@ -677,6 +686,50 @@ document.getElementById('btnHome').addEventListener('click', function(){
   }
   renderHome();
 });
+/* ================= ダブルタップズームの追加抑止（JS側） =================
+   iOS WebKit では CSS の touch-action:manipulation だけではダブルタップズームを
+   抑えきれず「ほんの少しズームされる」ことがあるため、touchend の間隔でも抑止する。
+   - 前回の touchend から 300ms 以内の2回目タップで、対象が操作要素でない場合だけ
+     preventDefault してズーム（と、それに伴うクリック生成）を止める。
+   - 操作要素（ボタン/リンク/入力欄/試合カード/チーム名など、タップで何か起きる要素）は
+     対象外にし、通常タップやボタンの連打を壊さない。配置調整ボタンは pointerdown
+     ベースの処理なので、もともと touchend の preventDefault の影響も受けない。
+   - 2本指操作（ピンチズーム）は誤検出しないよう、マルチタッチ中およびその終了時の
+     touchend はタップとして数えない。 */
+(function(){
+  var lastTapEnd = 0;
+  var multiTouch = false;
+  function guardExempt(target){
+    var el = target;
+    if(el && el.nodeType !== 1) el = el.parentElement;
+    if(!el || typeof el.closest !== 'function') return true; /* 判定できない対象は安全側（抑止しない） */
+    return !!el.closest('button, a, input, select, textarea, label, [data-rename], .match, .tname');
+  }
+  document.addEventListener('touchstart', function(e){
+    if(e.touches && e.touches.length > 1) multiTouch = true;
+  }, {passive:true});
+  document.addEventListener('touchend', function(e){
+    if(multiTouch){
+      /* ピンチ終了時の touchend はタップとして数えず、指が全部離れたら解除する */
+      if(!e.touches || e.touches.length === 0){ multiTouch = false; lastTapEnd = 0; }
+      return;
+    }
+    if(!e.changedTouches || e.changedTouches.length !== 1) return;
+    if(e.touches && e.touches.length !== 0) return; /* まだ指が残っている＝タップ完了ではない */
+    if(guardExempt(e.target)){ lastTapEnd = 0; return; }
+    var now = Date.now();
+    if(lastTapEnd && now - lastTapEnd <= 300){
+      e.preventDefault();
+      lastTapEnd = 0;
+    }else{
+      lastTapEnd = now;
+    }
+  }, {passive:false});
+  document.addEventListener('dblclick', function(e){
+    if(!guardExempt(e.target)) e.preventDefault();
+  });
+})();
+
 var modalRoot = document.getElementById('modalRoot');
 function setTitle(s){ headerTitle.textContent = s; }
 function closeModal(){ modalRoot.innerHTML = ''; }
