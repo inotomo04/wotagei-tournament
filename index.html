@@ -26,7 +26,7 @@ header{
 header h1{font-size:17px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 main{max-width:1100px; margin:0 auto; padding:16px 12px 48px;}
 footer{color:var(--muted); font-size:12px; text-align:center; padding:20px 12px 36px;}
-button{font:inherit; cursor:pointer;}
+button{font:inherit; cursor:pointer; touch-action:manipulation;}
 .btn{
   background:var(--panel2); color:var(--text); border:1px solid var(--line);
   border-radius:10px; padding:10px 14px; font-size:14px; min-height:44px;
@@ -78,10 +78,10 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
 .entry-seed .seed-label{font-size:11px; color:var(--accent2);}
 /* トーナメント表 */
 .bracket-wrap{overflow-x:auto; overflow-y:hidden; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); touch-action:pan-x pan-y;}
-.bracket{position:relative; display:flex; gap:calc(44px * var(--bz,1)); padding:calc(18px * var(--bz,1)); min-height:420px; --bz:1;}
+.bracket{position:relative; display:flex; width:max-content; gap:calc(44px * var(--bz,1)); padding:calc(18px * var(--bz,1)) calc(10px * var(--bz,1)) calc(18px * var(--bz,1)) calc(18px * var(--bz,1)); min-height:420px; --bz:1;}
 .bracket svg.connectors{position:absolute; left:0; top:0; pointer-events:none; z-index:0;}
 .bracket svg.connectors path{stroke:var(--accent); stroke-width:2; fill:none; opacity:.65;}
-.round-col{display:flex; flex-direction:column; min-width:calc(196px * var(--bz,1)); z-index:1;}
+.round-col{display:flex; flex-direction:column; flex:0 0 calc(196px * var(--bz,1)); width:calc(196px * var(--bz,1)); z-index:1;}
 .round-col h3{text-align:center; font-size:calc(14px * var(--bz,1)); margin:0 0 10px; color:var(--accent); height:calc(20px * var(--bz,1));}
 .col-matches{flex:1; display:flex; flex-direction:column; justify-content:space-around; gap:12px;}
 .match{
@@ -133,6 +133,8 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
 input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 .bg-preview{width:100%; border-radius:10px; border:1px solid var(--line); margin-top:8px;}
 .export-preview{width:100%; border-radius:10px; border:1px solid var(--line); background:#000;}
+/* 配置調整ボタン: 連打時のダブルタップズーム抑止（button共通ルールにも指定済み） */
+#mvUp,#mvDown,#mvLeft,#mvRight,#mvReset,#zoomIn,#zoomOut,#layoutLock,#layoutUnlock{touch-action:manipulation;}
 .seg{display:flex; gap:8px;}
 .seg button{flex:1; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; min-height:44px; font-size:14px;}
 .seg button.selected{background:var(--accent); color:#0b1526; border-color:var(--accent); font-weight:700;}
@@ -680,7 +682,10 @@ function drawConnectors(){
   var svg = document.getElementById('connectors');
   var t = findTournament(currentTournamentId);
   if(!bracket || !svg || !t) return;
-  var W = bracket.scrollWidth, H = bracket.scrollHeight;
+  /* 幅・高さはレイアウト上の実寸（clientWidth/Height）を使う。
+     scrollWidth/scrollHeight は絶対配置したSVG自身の溢れも含んでしまうため、
+     縮小してもSVGの幅が縮まず決勝の先に余白が残る原因になる */
+  var W = bracket.clientWidth, H = bracket.clientHeight;
   svg.setAttribute('width', W); svg.setAttribute('height', H);
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   var base = bracket.getBoundingClientRect();
@@ -1091,8 +1096,11 @@ function renderExportPreview(){
     el.addEventListener('pointerleave', stop);
     el.addEventListener('pointercancel', stop);
     window.addEventListener('pointerup', stop);
+    /* 連打時のダブルタップズーム/ジェスチャズームを抑止する（touch-action:manipulation と併用） */
+    el.addEventListener('dblclick', function(e){ e.preventDefault(); });
+    el.addEventListener('gesturestart', function(e){ e.preventDefault(); });
   }
-  var step = 10;
+  var step = 20;
   function nudge(dx, dy){ L.dx += dx; L.dy += dy; refreshExportImage(); }
   function zoomBy(d){
     L.scale = Math.round(Math.max(0.5, Math.min(1.5, L.scale + d)) * 20) / 20;
