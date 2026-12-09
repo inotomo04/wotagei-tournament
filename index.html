@@ -168,6 +168,7 @@ input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 }
 .modal h2.danger-title{color:var(--danger);}
 .modal p{margin:0 0 10px;}
+.menu-list{display:flex; flex-direction:column; gap:8px; margin-top:14px;}
 </style>
 </head>
 <body>
@@ -486,6 +487,15 @@ var Core = {
     var copy = JSON.parse(JSON.stringify(t));
     copy.id = newId;
     return copy;
+  },
+  /* 大会のコピーを作る。名前の末尾に「（コピー）」を付け、
+     クラウド連携情報（cloudId等）は引き継がない（コピーの編集がクラウド原本へ影響しないように） */
+  duplicateForCopy: function(t, newId){
+    var copy = Core.cloneForImport(t, newId);
+    copy.name = String(t.name || '') + '（コピー）';
+    delete copy.cloudId;
+    delete copy.cloudLinkedAt;
+    return copy;
   }
 };
 if(typeof globalThis !== 'undefined') globalThis.WotageiCore = Core;
@@ -672,7 +682,7 @@ function renderHome(feedback){
       '<div class="muted">' + esc(fmtDate(t.date)) + ' ／ ' + esc(t.term) + ' ' + Core.totalEntrants(t) + ' ／ ' +
       '<span class="badge status">' + esc(Core.statusOf(t)) + '</span></div></div>' +
       '<button class="btn" data-open="' + t.id + '">開く</button>' +
-      '<button class="btn danger small" data-del="' + t.id + '">削除</button></div>';
+      '<button class="btn" data-menu="' + t.id + '" aria-label="' + esc(t.name) + 'のその他の操作">…</button></div>';
   });
   app.innerHTML = html;
   document.getElementById('btnNew').addEventListener('click', function(){ startCreate(); });
@@ -690,17 +700,126 @@ function renderHome(feedback){
   app.querySelectorAll('[data-open]').forEach(function(b){
     b.addEventListener('click', function(){ renderTournament(b.getAttribute('data-open')); });
   });
-  app.querySelectorAll('[data-del]').forEach(function(b){
-    b.addEventListener('click', function(){
-      var t = findTournament(b.getAttribute('data-del'));
-      if(t && confirm('大会「' + t.name + '」を削除しますか？この操作は元に戻せません。')){
-        DB.tournaments = DB.tournaments.filter(function(x){ return x.id !== t.id; });
-        /* 削除した大会を表示状態が指していたら残さない（次回読み込みでホームに戻る） */
-        var vsDel = loadViewState();
-        if(vsDel && vsDel.tid === t.id) clearViewState();
-        saveData(); renderHome();
-      }
-    });
+  app.querySelectorAll('[data-menu]').forEach(function(b){
+    b.addEventListener('click', function(){ openTournamentMenu(b.getAttribute('data-menu')); });
+  });
+}
+
+/* ================= 大会一覧の「…」メニューと各アクション =================
+   ホームの大会一覧では「開く」と「…」だけを出し、コピー作成・削除・書き出し・
+   クラウド更新は「…」メニューから選ぶ。各アクションは確認ポップアップを開き、
+   ポップアップ内の「？」から「説明・利点・注意点」のポップアップへ進める
+   （クラウド大会の取り込み確認と同じ方式） */
+function openTournamentMenu(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  openModal('<h2>' + esc(t.name) + '</h2>' +
+    '<div class="muted">この大会に対する操作を選んでください。</div>' +
+    '<div class="menu-list">' +
+    '<button class="btn" id="menuCopy">この大会のコピー作成</button>' +
+    '<button class="btn" id="menuExport">データ書き出し</button>' +
+    '<button class="btn" id="menuCloud">' + (t.cloudId ? 'クラウドデータの更新' : 'クラウドにアップロード') + '</button>' +
+    '<button class="btn danger" id="menuDelete">削除</button>' +
+    '</div>' +
+    '<div class="actions"><button class="btn" id="menuClose">閉じる</button></div>');
+  document.getElementById('menuClose').addEventListener('click', closeModal);
+  document.getElementById('menuCopy').addEventListener('click', function(){ openCopyConfirm(tid); });
+  document.getElementById('menuExport').addEventListener('click', function(){ openExportConfirm(tid); });
+  document.getElementById('menuCloud').addEventListener('click', function(){ uploadTournamentToCloud(tid, {fromHome:true, confirmFirst:true}); });
+  document.getElementById('menuDelete').addEventListener('click', function(){ openDeleteConfirm(tid); });
+}
+
+/* 各アクションの説明（できること・利点・注意点） */
+var ACTION_HELP = {
+  copy: { title: 'コピー作成について', body:
+    '<p><strong>このボタンで出来ること</strong><br>この大会とまったく同じ内容の大会を、もう1つ作ります。チーム・進行状況・ポイント・ボーナス・設定・背景画像まで全てコピーされます。</p>' +
+    '<p><strong>利点</strong><br>次回大会のひな形として使ったり、大きく編集する前のバックアップとして残したりできます。</p>' +
+    '<p><strong>注意点</strong><br>コピーは元の大会とは連動しない、独立した大会です。片方を編集しても、もう片方には反映されません。また、クラウド連携は引き継がれないため、コピーを編集してもクラウドの原本に影響しません。</p>' },
+  del: { title: '削除について', body:
+    '<p><strong>このボタンで出来ること</strong><br>この端末の大会一覧から、この大会を消します。</p>' +
+    '<p><strong>注意点</strong><br>削除した大会は元に戻せません。クラウドにアップロード済みの場合は、クラウド側のデータは残ります。クラウド側も消したい場合は、「クラウドの大会一覧」から別途削除してください。</p>' },
+  exp: { title: 'データ書き出しについて', body:
+    '<p><strong>このボタンで出来ること</strong><br>この大会の全データ（背景画像も含む）を、JSONファイルとして書き出します。</p>' +
+    '<p><strong>利点</strong><br>AirDropやLINEで他の運営や別の端末に渡せます。万一のときのバックアップにもなります。</p>' +
+    '<p><strong>注意点</strong><br>受け取った側で読み込むと、既存の大会を上書きせずコピーとして追加されます。ファイルには大会の全データが含まれるので、渡す相手や保管場所など、取り扱いに注意してください。</p>' },
+  cloud: { title: 'クラウドへの保存について', body:
+    '<p><strong>このボタンで出来ること</strong><br>この大会をクラウドに保存して、「クラウドの大会一覧」に載せます。すでに連携済みの大会では、クラウド側の内容をこの端末の内容で更新（上書き）します。</p>' +
+    '<p><strong>利点</strong><br>終了後の記録を全運営で共有できます。別の端末からでも閲覧や画像出力ができます。</p>' +
+    '<p><strong>注意点</strong><br>更新するとクラウド側の内容が上書きされ、他の運営の画面にも反映されます。利用にはインターネット接続が必要です。</p>' }
+};
+/* 説明ポップアップ。「戻る」で各アクションの確認ポップアップへ戻る */
+function openActionHelp(kind, backFn){
+  var h = ACTION_HELP[kind];
+  if(!h) return;
+  openModal('<h2>' + h.title + '</h2><div class="muted">' + h.body + '</div>' +
+    '<div class="actions"><button class="btn" id="actionHelpBack">戻る</button></div>');
+  document.getElementById('actionHelpBack').addEventListener('click', backFn);
+}
+
+/* ---- コピー作成 ---- */
+function openCopyConfirm(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  openModal('<h2>この大会のコピーを作成しますか？<button type="button" class="help-btn" id="copyHelp" aria-label="コピー作成についての説明">？</button></h2>' +
+    '<div class="muted">「' + esc(t.name) + '」の完全なコピーを、新しい大会として一覧に追加します。コピーの名前は「' + esc(t.name) + '（コピー）」になります。</div>' +
+    '<div class="actions"><button class="btn" id="copyCancel">キャンセル</button>' +
+    '<button class="btn primary" id="copyOk">コピーを作成</button></div>');
+  document.getElementById('copyCancel').addEventListener('click', closeModal);
+  document.getElementById('copyHelp').addEventListener('click', function(){ openActionHelp('copy', function(){ openCopyConfirm(tid); }); });
+  document.getElementById('copyOk').addEventListener('click', function(){
+    closeModal();
+    duplicateTournament(tid);
+  });
+}
+function duplicateTournament(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  var copy = Core.duplicateForCopy(t, uid());
+  DB.tournaments.push(copy);
+  saveData();
+  renderHome({notice: '大会「' + copy.name + '」を作成しました。'});
+}
+
+/* ---- 削除（この端末の大会だけを消す。クラウド側のデータは消えない） ---- */
+function openDeleteConfirm(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  openModal('<h2>この大会を削除しますか？<button type="button" class="help-btn" id="delHelp" aria-label="削除についての説明">？</button></h2>' +
+    '<div class="muted">「' + esc(t.name) + '」を、この端末の大会一覧から削除します。この操作は元に戻せません。クラウドにアップロード済みのデータは、クラウド側に残ります。</div>' +
+    '<div class="actions"><button class="btn" id="delCancel">キャンセル</button>' +
+    '<button class="btn danger" id="delOk">削除する</button></div>');
+  document.getElementById('delCancel').addEventListener('click', closeModal);
+  document.getElementById('delHelp').addEventListener('click', function(){ openActionHelp('del', function(){ openDeleteConfirm(tid); }); });
+  document.getElementById('delOk').addEventListener('click', function(){
+    var t2 = findTournament(tid);
+    closeModal();
+    if(t2){
+      deleteLocalTournament(t2);
+      renderHome({notice: '大会「' + t2.name + '」を削除しました。'});
+    }
+  });
+}
+function deleteLocalTournament(t){
+  DB.tournaments = DB.tournaments.filter(function(x){ return x.id !== t.id; });
+  /* 削除した大会を表示状態が指していたら残さない（次回読み込みでホームに戻る） */
+  var vsDel = loadViewState();
+  if(vsDel && vsDel.tid === t.id) clearViewState();
+  saveData();
+}
+
+/* ---- データ書き出し（設定画面と同じ書き出し処理をホームからも実行する） ---- */
+function openExportConfirm(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  openModal('<h2>データを書き出しますか？<button type="button" class="help-btn" id="exportHelp" aria-label="データ書き出しについての説明">？</button></h2>' +
+    '<div class="muted">「' + esc(t.name) + '」の全データ（背景画像も含む）をJSONファイルに書き出します。</div>' +
+    '<div class="actions"><button class="btn" id="exportCancel">キャンセル</button>' +
+    '<button class="btn primary" id="exportOk">書き出す</button></div>');
+  document.getElementById('exportCancel').addEventListener('click', closeModal);
+  document.getElementById('exportHelp').addEventListener('click', function(){ openActionHelp('exp', function(){ openExportConfirm(tid); }); });
+  document.getElementById('exportOk').addEventListener('click', function(){
+    closeModal();
+    exportTournamentData(tid);
   });
 }
 
@@ -1758,28 +1877,49 @@ function setCloudUpStatus(msg, kind){
   el.className = kind || '';
   el.textContent = msg;
 }
-function uploadTournamentToCloud(tid){
+/* opts.fromHome: ホームの「…」メニューから呼ばれた場合（完了時にホームへ結果を表示する）
+   opts.confirmFirst: 未連携でも実行前に確認ポップアップを出す（ホーム経由用。
+   設定画面からは従来通り、未連携ならそのままアップロードする） */
+function uploadTournamentToCloud(tid, opts){
+  opts = opts || {};
   var t = findTournament(tid);
   if(!t) return;
-  if(t.cloudId){
+  if(t.cloudId || opts.confirmFirst){
     /* 連携済みの場合は上書きになるため、事前に確認ポップアップを出す */
-    openModal('<h2>クラウドのデータを更新しますか？</h2>' +
-      '<div class="muted">この大会はすでにクラウドに保存されています。更新すると、クラウドのデータがこの端末の内容で上書きされます。よろしいですか？</div>' +
-      '<div class="actions"><button class="btn" id="cloudUpCancel">キャンセル</button>' +
-      '<button class="btn primary" id="cloudUpOk">上書きして更新</button></div>');
-    document.getElementById('cloudUpCancel').addEventListener('click', closeModal);
-    document.getElementById('cloudUpOk').addEventListener('click', function(){
-      closeModal();
-      doCloudUpload(tid);
-    });
+    openCloudUpConfirm(tid, opts);
     return;
   }
-  doCloudUpload(tid);
+  doCloudUpload(tid, opts);
 }
-function doCloudUpload(tid){
+/* アップロード／更新の確認ポップアップ。「？」から説明ポップアップへ進める */
+function openCloudUpConfirm(tid, opts){
   var t = findTournament(tid);
   if(!t) return;
   var isUpdate = !!t.cloudId;
+  openModal('<h2>' + (isUpdate ? 'クラウドのデータを更新しますか？' : 'クラウドにアップロードしますか？') +
+    '<button type="button" class="help-btn" id="cloudUpHelp" aria-label="クラウドへの保存についての説明">？</button></h2>' +
+    '<div class="muted">' + (isUpdate
+      ? 'この大会はすでにクラウドに保存されています。更新すると、クラウドのデータがこの端末の内容で上書きされます。よろしいですか？'
+      : '「' + esc(t.name) + '」をクラウドに保存します。他の運営も「クラウドの大会一覧」から開けるようになります。') + '</div>' +
+    '<div class="actions"><button class="btn" id="cloudUpCancel">キャンセル</button>' +
+    '<button class="btn primary" id="cloudUpOk">' + (isUpdate ? '上書きして更新' : 'アップロード') + '</button></div>');
+  document.getElementById('cloudUpCancel').addEventListener('click', closeModal);
+  document.getElementById('cloudUpHelp').addEventListener('click', function(){ openActionHelp('cloud', function(){ openCloudUpConfirm(tid, opts); }); });
+  document.getElementById('cloudUpOk').addEventListener('click', function(){
+    closeModal();
+    doCloudUpload(tid, opts);
+  });
+}
+function doCloudUpload(tid, opts){
+  opts = opts || {};
+  var t = findTournament(tid);
+  if(!t) return;
+  var isUpdate = !!t.cloudId;
+  /* 設定画面からなら状態欄へ、ホームからならホームの通知欄へ結果を出す */
+  function feedback(msg, kind){
+    if(opts.fromHome) renderHome(kind === 'error' ? {error: msg} : {notice: msg});
+    else setCloudUpStatus(msg, kind);
+  }
   setCloudUpStatus('クラウドへ送信中…', 'muted');
   var req = isUpdate
     ? cloudFetch('?id=eq.' + encodeURIComponent(t.cloudId), {method:'PATCH', headers:{'Prefer':'return=representation'}, body: cloudRowPayload(t)})
@@ -1790,7 +1930,7 @@ function doCloudUpload(tid){
       delete t.cloudId;
       delete t.cloudLinkedAt;
       saveData();
-      setCloudUpStatus('クラウドの大会が見つかりませんでした（削除された可能性があります）。連携を解除しました。もう一度アップロードすると、新規の大会として保存されます。', 'error');
+      feedback('クラウドの大会が見つかりませんでした（削除された可能性があります）。連携を解除しました。もう一度アップロードすると、新規の大会として保存されます。', 'error');
       var b = document.getElementById('sCloudUpload');
       if(b) b.textContent = 'クラウドにアップロード';
       return;
@@ -1800,11 +1940,11 @@ function doCloudUpload(tid){
       t.cloudLinkedAt = new Date().toISOString();
       saveData();
     }
-    setCloudUpStatus(isUpdate ? 'クラウドのデータを更新しました。' : 'クラウドにアップロードしました。他の運営も「クラウドの大会一覧」から開けます。', 'notice');
+    feedback(isUpdate ? 'クラウドのデータを更新しました。' : 'クラウドにアップロードしました。他の運営も「クラウドの大会一覧」から開けます。', 'notice');
     var b2 = document.getElementById('sCloudUpload');
     if(b2) b2.textContent = 'クラウドのデータを更新';
   }).catch(function(){
-    setCloudUpStatus('クラウドへの保存に失敗しました。通信環境を確認して、もう一度お試しください。', 'error');
+    feedback('クラウドへの保存に失敗しました。通信環境を確認して、もう一度お試しください。', 'error');
   });
 }
 
