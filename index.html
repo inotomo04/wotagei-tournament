@@ -121,6 +121,7 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
 }
 .match .team-row:last-child{border-bottom:none;}
 .match .team-row .tname{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.match .team-row .tname[data-rename]{cursor:pointer;}
 .match .team-row.winner{background:rgba(46,125,79,.35); font-weight:700;}
 .match .team-row.loser{color:var(--muted);}
 .match .team-row .score{font-weight:700; font-size:calc(15px * var(--bz,1)); min-width:calc(22px * var(--bz,1)); text-align:right;}
@@ -503,6 +504,49 @@ var Core = {
     delete copy.cloudId;
     delete copy.cloudLinkedAt;
     return copy;
+  },
+  /* 大会名として使える形に整える（前後の空白を取り除く）。
+     空白だけの名前は空文字を返し、呼び出し側でエラーとして扱う */
+  normalizeTournamentName: function(name){
+    return String(name == null ? '' : name).trim();
+  },
+  /* トーナメント表の内容だけを全て削除する。
+     削除対象: 全チーム名、全試合のポイント（勝ち上がりはポイントから導出されるため初期化される）、
+     ボーナスの所持数と履歴。
+     残すもの: 大会名・日程・表記・背景画像などの設定、表の構造（参加者と試合の組み立て自体） */
+  resetBracketContents: function(t){
+    Core._ensureBonus(t);
+    t.entrants.forEach(function(e){ e.name = ''; });
+    t.matches.forEach(function(m){ m.scoreA = null; m.scoreB = null; });
+    t.bonusEvents = [];
+    Object.keys(t.bonus).forEach(function(k){ t.bonus[k] = 0; });
+    return t;
+  },
+  /* 名前の一覧から表（参加者・試合・ボーナス）を構築し直す。
+     大会のID・名前・日程・表記・設定・クラウド連携はそのままに、
+     1回戦の参加者数（= round1Names の数）に応じた構造へ作り替える。
+     seedNames は試合ごとのシード名（空文字ならシードなし） */
+  rebuildBracket: function(t, round1Names, seedNames){
+    var entrants = [];
+    var round1Ids = round1Names.map(function(n, i){
+      var id = 'p' + i; entrants.push({id:id, name:n, kind:'round1'}); return id;
+    });
+    var seedsByMatch = seedNames.map(function(n){
+      if(!n) return null;
+      var id = 's' + entrants.length;
+      entrants.push({id:id, name:n, kind:'seed'});
+      return id;
+    });
+    var built = Core.buildMatches(round1Ids, seedsByMatch);
+    t.round1Count = round1Names.length;
+    t.entrants = entrants;
+    t.matches = built.matches;
+    t.groups = built.groups;
+    t.finalMatchId = built.finalMatchId;
+    t.bonus = {};
+    entrants.forEach(function(e){ t.bonus[e.id] = 0; });
+    t.bonusEvents = [];
+    return t;
   }
 };
 if(typeof globalThis !== 'undefined') globalThis.WotageiCore = Core;
@@ -722,7 +766,7 @@ function renderHome(feedback){
 }
 
 /* ================= 大会一覧の「…」メニューと各アクション =================
-   ホームの大会一覧では「開く」と「…」だけを出し、コピー作成・削除・書き出し・
+   ホームの大会一覧では「開く」と「…」だけを出し、大会名の変更・コピー作成・削除・書き出し・
    クラウド更新は「…」メニューから選ぶ。各アクションは確認ポップアップを開き、
    ポップアップ内の「？」から「説明・利点・注意点」のポップアップへ進める
    （クラウド大会の取り込み確認と同じ方式） */
@@ -732,21 +776,29 @@ function openTournamentMenu(tid){
   openModal('<h2>' + esc(t.name) + '</h2>' +
     '<div class="muted">この大会に対する操作を選んでください。</div>' +
     '<div class="menu-list">' +
+    '<button class="btn" id="menuRename">大会名の変更</button>' +
     '<button class="btn" id="menuCopy">この大会のコピー作成</button>' +
     '<button class="btn" id="menuExport">データ書き出し</button>' +
     '<button class="btn" id="menuCloud">' + (t.cloudId ? 'クラウドデータの更新' : 'クラウドにアップロード') + '</button>' +
+    '<button class="btn danger" id="menuReset">トーナメント表の内容を全て削除</button>' +
     '<button class="btn danger" id="menuDelete">削除</button>' +
     '</div>' +
     '<div class="actions"><button class="btn" id="menuClose">閉じる</button></div>');
   document.getElementById('menuClose').addEventListener('click', closeModal);
+  document.getElementById('menuRename').addEventListener('click', function(){ openRenameConfirm(tid); });
   document.getElementById('menuCopy').addEventListener('click', function(){ openCopyConfirm(tid); });
   document.getElementById('menuExport').addEventListener('click', function(){ openExportConfirm(tid); });
   document.getElementById('menuCloud').addEventListener('click', function(){ uploadTournamentToCloud(tid, {fromHome:true, confirmFirst:true}); });
+  document.getElementById('menuReset').addEventListener('click', function(){ openResetBracketConfirm(tid); });
   document.getElementById('menuDelete').addEventListener('click', function(){ openDeleteConfirm(tid); });
 }
 
 /* 各アクションの説明（できること・利点・注意点） */
 var ACTION_HELP = {
+  rename: { title: '大会名の変更について', body:
+    '<p><strong>このボタンで出来ること</strong><br>この大会の名前を後から変更できます。設定画面からも同じように変更できます。</p>' +
+    '<p><strong>利点</strong><br>コピーした大会を、別の大会として使い回せます。たとえば前回の大会のコピーを作って名前だけを変えれば、次回の大会のひな形になります。</p>' +
+    '<p><strong>注意点</strong><br>変更されるのは、この端末での表示名です。クラウドと連携している大会は、「クラウドデータの更新」を押すまでクラウド側の名前は変わりません。データ書き出しのファイル名には、新しい名前が使われます。</p>' },
   copy: { title: 'コピー作成について', body:
     '<p><strong>このボタンで出来ること</strong><br>この大会とまったく同じ内容の大会を、もう1つ作ります。チーム・進行状況・ポイント・ボーナス・設定・背景画像まで全てコピーされます。</p>' +
     '<p><strong>利点</strong><br>次回大会のひな形として使ったり、大きく編集する前のバックアップとして残したりできます。</p>' +
@@ -761,7 +813,17 @@ var ACTION_HELP = {
   cloud: { title: 'クラウドへの保存について', body:
     '<p><strong>このボタンで出来ること</strong><br>この大会をクラウドに保存して、「クラウドの大会一覧」に載せます。すでに連携済みの大会では、クラウド側の内容をこの端末の内容で更新（上書き）します。</p>' +
     '<p><strong>利点</strong><br>終了後の記録を全運営で共有できます。別の端末からでも閲覧や画像出力ができます。</p>' +
-    '<p><strong>注意点</strong><br>更新するとクラウド側の内容が上書きされ、他の運営の画面にも反映されます。利用にはインターネット接続が必要です。</p>' }
+    '<p><strong>注意点</strong><br>更新するとクラウド側の内容が上書きされ、他の運営の画面にも反映されます。利用にはインターネット接続が必要です。</p>' },
+  reset: { title: 'トーナメント表の内容を全て削除について', body:
+    '<p><strong>このボタンで出来ること</strong><br>トーナメント表の中身だけを全て消して、新しいチーム名を入力し直せる状態に戻します。</p>' +
+    '<p><strong>削除されるもの</strong><br>全てのチーム名（1回戦の参加者と2回戦のシード枠のチーム名）、全試合のポイントと勝敗結果（勝ち上がりの状態も初期化されます）、ボーナスの所持数とその履歴が、全て削除されます。</p>' +
+    '<p><strong>残るもの</strong><br>大会名・日程・表記（参加者/チーム）の設定、背景画像と暗幕の濃さ、出力画像の配置（レイアウトとロック状態）、トーナメント表の構造（1回戦のチーム数とシード枠の数）は、そのまま残ります。</p>' +
+    '<p><strong>注意点</strong><br>削除した内容は元に戻せません。クラウドと連携している大会では、この端末の内容だけがリセットされ、クラウド側は「クラウドデータの更新」を押すまで変わりません。</p>' },
+  structure: { title: '表の構造の変更について', body:
+    '<p><strong>この設定で出来ること</strong><br>大会を作った後でも、1回戦のチーム数（2／4／8／16）を変更できます。シード枠の数は、1回戦の試合数に合わせて自動で決まります。</p>' +
+    '<p><strong>注意点（消えるもの）</strong><br>構造を変更して保存すると、表の内容（チーム名・全試合のポイントと勝敗結果・ボーナス）は全て削除され、元に戻せません。保存の前には2回の確認が出ます。</p>' +
+    '<p><strong>残るもの</strong><br>大会名・日程・背景画像と暗幕の濃さ・出力画像の配置などの設定は、そのまま残ります。変更後はチーム名の入力画面に進むので、そのまま新しいチーム名を入力できます。</p>' +
+    '<p><strong>クラウドについて</strong><br>クラウドと連携している大会では、この端末の内容だけが変更され、クラウド側は「クラウドデータの更新」を押すまで変わりません。数を変えずに保存した場合は通常の設定保存になり、表の内容は消えません。</p>' }
 };
 /* 説明ポップアップ。「戻る」で各アクションの確認ポップアップへ戻る */
 function openActionHelp(kind, backFn){
@@ -770,6 +832,32 @@ function openActionHelp(kind, backFn){
   openModal('<h2>' + h.title + '</h2><div class="muted">' + h.body + '</div>' +
     '<div class="actions"><button class="btn" id="actionHelpBack">戻る</button></div>');
   document.getElementById('actionHelpBack').addEventListener('click', backFn);
+}
+
+/* ---- 大会名の変更 ---- */
+function openRenameConfirm(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  openModal('<h2>大会名の変更<button type="button" class="help-btn" id="renameHelp" aria-label="大会名の変更についての説明">？</button></h2>' +
+    '<label class="field"><span>新しい大会名</span><input type="text" id="renameInput" value="' + esc(t.name) + '"></label>' +
+    '<div class="error" id="renameErr" style="display:none;"></div>' +
+    '<div class="actions"><button class="btn" id="renameCancel">キャンセル</button>' +
+    '<button class="btn primary" id="renameOk">保存</button></div>');
+  document.getElementById('renameCancel').addEventListener('click', closeModal);
+  document.getElementById('renameHelp').addEventListener('click', function(){ openActionHelp('rename', function(){ openRenameConfirm(tid); }); });
+  document.getElementById('renameOk').addEventListener('click', function(){
+    var newName = Core.normalizeTournamentName(document.getElementById('renameInput').value);
+    if(!newName){
+      var err = document.getElementById('renameErr');
+      err.style.display = 'block';
+      err.textContent = '大会名を入力してください。';
+      return;
+    }
+    t.name = newName;
+    saveData();
+    closeModal();
+    renderHome({notice: '大会名を「' + newName + '」に変更しました。'});
+  });
 }
 
 /* ---- コピー作成 ---- */
@@ -837,6 +925,126 @@ function openExportConfirm(tid){
     closeModal();
     exportTournamentData(tid);
   });
+}
+
+/* ---- トーナメント表の内容を全て削除（リセット。2段階確認） ----
+   チーム名・ポイントと勝敗結果・ボーナスだけを消し、大会名・日程・背景画像・
+   各種設定と表の構造は残す。実行後はそのままチーム名の入力画面へ進み、
+   新しい名前を入力し直せるようにする（作成直後と同じ状態にするため）。
+   クラウド連携済みでも、この端末の内容だけがリセットされ、クラウド側は
+   「クラウドデータの更新」を押すまで変わらない */
+function openResetBracketConfirm(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  openModal('<h2>トーナメント表の内容を全て削除しますか？<button type="button" class="help-btn" id="resetHelp" aria-label="トーナメント表の内容を全て削除についての説明">？</button></h2>' +
+    '<div class="muted">「' + esc(t.name) + '」の' + esc(t.term) + '名・全試合のポイントと勝敗結果・ボーナスを全て削除します。大会名・日程・背景画像・設定はそのまま残ります。</div>' +
+    '<div class="actions"><button class="btn" id="resetCancel">キャンセル</button>' +
+    '<button class="btn danger" id="resetNext">削除する</button></div>');
+  document.getElementById('resetCancel').addEventListener('click', closeModal);
+  document.getElementById('resetHelp').addEventListener('click', function(){ openActionHelp('reset', function(){ openResetBracketConfirm(tid); }); });
+  document.getElementById('resetNext').addEventListener('click', function(){ openResetBracketConfirm2(tid); });
+}
+function openResetBracketConfirm2(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  openModal('<h2 class="danger-title">本当に削除しますか？</h2>' +
+    '<div class="error" style="margin-bottom:0;">' + esc(t.term) + '名・ポイントと勝敗結果・ボーナスは完全に削除され、元に戻せません。よろしいですか？</div>' +
+    '<div class="actions"><button class="btn" id="resetCancel2">キャンセル</button>' +
+    '<button class="btn danger" id="resetOk">全て削除する</button></div>');
+  document.getElementById('resetCancel2').addEventListener('click', closeModal);
+  document.getElementById('resetOk').addEventListener('click', function(){
+    Core.resetBracketContents(t);
+    saveData();
+    closeModal();
+    startEntryEdit(tid, 'トーナメント表の内容を全て削除しました。新しい' + t.term + '名を入力してください。');
+  });
+}
+
+/* ================= チーム名の入力・編集（リセット・構造変更後の再入力） =================
+   作成時の表形式入力と同じ並び・同じルールで、既存大会のチーム名を入力し直す画面。
+   左が1回戦（すべて入力必須）、右が2回戦のシード枠（空欄ならシードなし）。
+   保存すると入力内容から表が構築し直される。表画面からも、名前が空の間は
+   「（チーム）名を入力する」ボタンでこの画面を開ける */
+var entryEditState = null;
+function startEntryEdit(tid, notice){
+  var t = findTournament(tid);
+  if(!t){ renderHome(); return; }
+  entryEditState = { tid: tid, notice: notice || '', r1: [], seeds: [] };
+  var M = t.round1Count / 2;
+  for(var i=0;i<M;i++){
+    var m1 = Core.matchById(t, 'r1_' + i);
+    entryEditState.r1.push(entrantName(t, m1.aSrc.entrant) || '');
+    entryEditState.r1.push(entrantName(t, m1.bSrc.entrant) || '');
+    var m2 = Core.matchById(t, 'r2_' + i);
+    entryEditState.seeds.push((m2 && m2.bSrc && m2.bSrc.entrant) ? (entrantName(t, m2.bSrc.entrant) || '') : '');
+  }
+  renderEntryEdit('');
+}
+function captureEntryEditInputs(){
+  if(!entryEditState) return;
+  app.querySelectorAll('[data-er1]').forEach(function(inp){
+    entryEditState.r1[Number(inp.getAttribute('data-er1'))] = inp.value;
+  });
+  app.querySelectorAll('[data-eseed]').forEach(function(inp){
+    entryEditState.seeds[Number(inp.getAttribute('data-eseed'))] = inp.value;
+  });
+}
+function renderEntryEdit(errMsg){
+  var t = entryEditState ? findTournament(entryEditState.tid) : null;
+  if(!t){ renderHome(); return; }
+  saveViewState('tournament', t.id);
+  currentTournamentId = t.id;
+  setTitle(t.name);
+  var M = t.round1Count / 2;
+  var html = '';
+  if(entryEditState.notice) html += '<div class="notice">' + esc(entryEditState.notice) + '</div>';
+  html += '<div class="card"><h2>' + esc(t.term) + '名の入力：「' + esc(t.name) + '」</h2>' +
+    '<div class="muted" style="margin-bottom:10px;">左の枠が1回戦の対戦です（すべて入力してください）。右の枠が2回戦のシード枠です。シード枠に入力した' + esc(t.term) + 'がシード' + esc(t.term) + 'になります（シードは合計' + MAX_SEEDS + 'まで、空欄ならシードなし）。対戦は入力した配置の通りに決まります。</div>';
+  if(errMsg) html += '<div class="error">' + esc(errMsg) + '</div>';
+  html += '<div class="entry-scroll"><div class="entry-grid">' +
+    '<div class="entry-head"><div>1回戦</div><div></div><div>2回戦のシード枠</div></div>';
+  for(var i=0;i<M;i++){
+    html += '<div class="entry-row">' +
+      '<div class="entry-match">' +
+        '<input type="text" data-er1="' + (2*i) + '" placeholder="' + esc(t.term) + '名（第' + (i+1) + '試合）" value="' + esc(entryEditState.r1[2*i]) + '">' +
+        '<div class="vs">vs</div>' +
+        '<input type="text" data-er1="' + (2*i+1) + '" placeholder="' + esc(t.term) + '名（第' + (i+1) + '試合）" value="' + esc(entryEditState.r1[2*i+1]) + '">' +
+      '</div>' +
+      '<div class="entry-arrow">→</div>' +
+      '<div class="entry-seed"><div class="seed-label">シード枠（第' + (i+1) + '試合の勝者と対戦）</div>' +
+        '<input type="text" data-eseed="' + i + '" placeholder="シード' + esc(t.term) + '名（空欄可）" value="' + esc(entryEditState.seeds[i]) + '">' +
+      '</div></div>';
+  }
+  html += '</div></div></div>';
+  html += '<div class="row"><button class="btn" id="eeBack">トーナメント表に戻る</button><div class="spacer"></div>' +
+    '<button class="btn primary" id="eeSave">この内容で保存</button></div>';
+  app.innerHTML = html;
+  document.getElementById('eeBack').addEventListener('click', function(){ renderTournament(t.id); });
+  document.getElementById('eeSave').addEventListener('click', submitEntryEdit);
+}
+function submitEntryEdit(){
+  captureEntryEditInputs();
+  var t = entryEditState ? findTournament(entryEditState.tid) : null;
+  if(!t){ renderHome(); return; }
+  var r1 = entryEditState.r1.map(function(s){ return s.trim(); });
+  var seeds = entryEditState.seeds.map(function(s){ return s.trim(); });
+  if(r1.some(function(s){ return !s; })){
+    renderEntryEdit('1回戦の枠はすべて入力してください。');
+    return;
+  }
+  var seedCount = seeds.filter(function(s){ return !!s; }).length;
+  if(seedCount > MAX_SEEDS){
+    renderEntryEdit('シードは合計' + MAX_SEEDS + 'までです。今は ' + seedCount + ' 件入力されています。シード枠の入力を減らしてください。');
+    return;
+  }
+  var all = r1.concat(seeds.filter(function(s){ return !!s; }));
+  var seen = {}, dup = null;
+  all.forEach(function(n){ if(seen[n]) dup = n; seen[n] = true; });
+  if(dup){ renderEntryEdit('同じ名前が重複しています：「' + dup + '」。名前はすべて異なるものにしてください。'); return; }
+  Core.rebuildBracket(t, r1, seeds);
+  saveData();
+  entryEditState = null;
+  renderTournament(t.id);
 }
 
 /* ================= データの読み込み（インポート） =================
@@ -1007,7 +1215,7 @@ function teamRowHTML(t, match, side){
   if(!pid){
     html += '<span class="tname tbd">対戦相手待ち</span>';
   }else{
-    html += '<span class="tname">' + esc(entrantName(t, pid)) + '</span>';
+    html += '<span class="tname" data-rename="' + pid + '" title="タップして名前を変更">' + esc(entrantName(t, pid)) + '</span>';
     /* シードバッジは2回戦のシード枠位置（=2回戦の試合でシード本人が登場する行）にだけ表示 */
     if(match.id.indexOf('r2_') === 0 && entrantKind(t, pid) === 'seed'){
       html += '<span class="seed-badge">シード</span>';
@@ -1036,12 +1244,18 @@ function renderTournament(tid){
     '<div class="spacer"></div>' +
     (cloudViewOnly ? '' : '<button class="btn small" id="tSettings">⚙ 設定</button>') +
     '<button class="btn primary small" id="tExport">🖼 画像を出力</button></div>' +
-    '<div class="muted" style="margin-top:8px;">' + (cloudViewOnly ? '閲覧モードです。ポイントやボーナスを変更するには、上の「編集する」を押してください。' : '対戦カードをタップするとポイントを入力できます。🎁の数字をタップするとボーナス個数を変更できます。') + '</div></div>';
+    '<div class="muted" style="margin-top:8px;">' + (cloudViewOnly ? '閲覧モードです。ポイントやボーナスを変更するには、上の「編集する」を押してください。' : '対戦カードをタップするとポイントを入力できます。🎁の数字をタップするとボーナス個数を変更できます。' + esc(t.term) + '名をタップすると名前を変更できます。') + '</div></div>';
   if(cloud){
     html += '<div id="cloudBannerWrap">' + cloudBannerHTML(cloud) + '</div>';
   }
   if(champ){
     html += '<div class="champ">🏆 優勝：' + esc(entrantName(t, champ)) + '</div>';
+  }
+  /* リセット直後など、名前が空の参加者がいる場合は再入力への導線を出す（ローカル大会のみ。
+     クラウド大会の作業コピーは対象外） */
+  if(!cloud && t.entrants.some(function(e){ return !e.name || !e.name.trim(); })){
+    html += '<div class="card"><div class="row"><div class="muted">' + esc(t.term) + '名がまだ入力されていません。</div><div class="spacer"></div>' +
+      '<button class="btn primary small" id="tEntryEdit">' + esc(t.term) + '名を入力する</button></div></div>';
   }
   /* ブラケット */
   html += '<div class="bracket-wrap"><div class="bracket" id="bracket"><svg class="connectors" id="connectors"></svg>';
@@ -1073,12 +1287,15 @@ function renderTournament(tid){
   document.getElementById('tHome').addEventListener('click', renderHome);
   var tSettingsBtn = document.getElementById('tSettings');
   if(tSettingsBtn) tSettingsBtn.addEventListener('click', function(){ renderSettings(t.id); });
+  var tEntryBtn = document.getElementById('tEntryEdit');
+  if(tEntryBtn) tEntryBtn.addEventListener('click', function(){ startEntryEdit(t.id); });
   document.getElementById('tExport').addEventListener('click', function(){ openExport(t.id); });
   if(cloud) attachCloudBannerHandlers();
   if(!cloudViewOnly){
     app.querySelectorAll('[data-match]').forEach(function(card){
       card.addEventListener('click', function(e){
         if(e.target.closest('[data-bonus]')) return;
+        if(e.target.closest('[data-rename]')) return;
         openScoreModal(t.id, card.getAttribute('data-match'));
       });
     });
@@ -1086,6 +1303,13 @@ function renderTournament(tid){
       chip.addEventListener('click', function(e){
         e.stopPropagation();
         openBonusModal(t.id, chip.getAttribute('data-bonus'), chip.getAttribute('data-bonus-match'));
+      });
+    });
+    /* チーム名タップで名前変更ポップアップを開く（試合カードのポイント入力とは競合させない） */
+    app.querySelectorAll('[data-rename]').forEach(function(el){
+      el.addEventListener('click', function(e){
+        e.stopPropagation();
+        openEntrantRenameModal(t.id, el.getAttribute('data-rename'));
       });
     });
   }
@@ -1192,6 +1416,37 @@ function attachPinchZoom(wrap, bracketEl){
 }
 
 /* ================= ポイント入力 ================= */
+/* ================= チーム名の変更（表画面からいつでも） =================
+   チーム名のタップで開く。同一性は参加者IDで管理されているため、名前を変えても
+   ポイントやボーナスには影響せず、そのチームが登場する全ての試合・ラウンドの
+   表示に即時反映される */
+function openEntrantRenameModal(tid, entrantId){
+  var t = findTournament(tid);
+  if(!t) return;
+  var cur = entrantName(t, entrantId);
+  if(cur === null) return;
+  openModal('<h2>' + esc(t.term) + '名の変更</h2>' +
+    '<label class="field"><span>新しい' + esc(t.term) + '名</span>' +
+    '<input type="text" id="entrantRenameInput" value="' + esc(cur) + '"></label>' +
+    '<div class="error" id="entrantRenameErr" style="display:none;"></div>' +
+    '<div class="actions"><button class="btn" id="entrantRenameCancel">キャンセル</button>' +
+    '<button class="btn primary" id="entrantRenameOk">保存</button></div>');
+  document.getElementById('entrantRenameCancel').addEventListener('click', closeModal);
+  document.getElementById('entrantRenameOk').addEventListener('click', function(){
+    var newName = Core.normalizeTournamentName(document.getElementById('entrantRenameInput').value);
+    var err = document.getElementById('entrantRenameErr');
+    function showErr(msg){ err.style.display = 'block'; err.textContent = msg; }
+    if(!newName){ showErr(t.term + '名を入力してください。'); return; }
+    var dup = t.entrants.some(function(e){ return e.id !== entrantId && e.name === newName; });
+    if(dup){ showErr('同じ名前の' + t.term + 'がすでにあります：「' + newName + '」。名前はすべて異なるものにしてください。'); return; }
+    t.entrants.forEach(function(e){ if(e.id === entrantId) e.name = newName; });
+    saveData();
+    closeModal();
+    captureBracketScroll();
+    renderTournament(tid);
+  });
+}
+
 function openScoreModal(tid, matchId){
   var t = findTournament(tid);
   var m = Core.matchById(t, matchId);
@@ -1318,12 +1573,18 @@ function renderSettings(tid){
   saveViewState('settings', tid);
   currentTournamentId = tid;
   setTitle('設定：' + t.name);
+  /* 背景画像のアップロード等で設定画面が再描画されても、入力中の大会名や構造の選択が消えないよう下書きを保持する */
   settingsState = {
+    tid: tid,
+    name: (settingsState && settingsState.tid === tid && typeof settingsState.name === 'string') ? settingsState.name : t.name,
+    round1Count: (settingsState && settingsState.tid === tid && typeof settingsState.round1Count === 'number') ? settingsState.round1Count : t.round1Count,
     term: t.term,
     resolution: t.settings.resolution || 1920,
     overlay: (typeof t.settings.overlay === 'number') ? t.settings.overlay : 0.55
   };
   var html = '<div class="card"><h2>大会の設定</h2>' +
+    '<label class="field"><span>大会名</span><input type="text" id="sName" value="' + esc(settingsState.name) + '"></label>' +
+    '<div class="error" id="sNameErr" style="display:none;"></div>' +
     '<label class="field"><span>表記（参加者／チーム）</span></label>' +
     '<div class="seg" id="sTermSeg">' +
       '<button type="button" data-term="参加者" class="' + (settingsState.term === '参加者' ? 'selected' : '') + '">参加者</button>' +
@@ -1339,6 +1600,13 @@ function renderSettings(tid){
     '<button type="button" data-res="1920" class="' + (settingsState.resolution === 1920 ? 'selected' : '') + '">1920×1080（標準）</button>' +
     '<button type="button" data-res="3840" class="' + (settingsState.resolution === 3840 ? 'selected' : '') + '">3840×2160（4K）</button></div>' +
     '<div class="muted" style="margin-top:8px;">プロジェクター投影には標準（1920×1080）で十分です。拡大表示したい場合は4Kを選んでください。</div></div>';
+  html += '<div class="card"><h2>トーナメント表の構造<button type="button" class="help-btn" id="sStructureHelp" aria-label="表の構造の変更についての説明">？</button></h2>' +
+    '<label class="field"><span>1回戦の' + esc(t.term) + '数</span></label>' +
+    '<div class="count-picker" id="sCountPicker">' +
+    ROUND1_OPTIONS.map(function(n){
+      return '<button type="button" data-count="' + n + '" class="' + (settingsState.round1Count === n ? 'selected' : '') + '">' + n + '</button>';
+    }).join('') + '</div>' +
+    '<div class="muted" style="margin-top:8px;">数を変更して保存すると、表の内容（' + esc(t.term) + '名・ポイント・ボーナス）は全て削除され、新しい構造の空の表になります。シード枠の数は、1回戦の試合数に合わせて自動で決まります。</div></div>';
   /* クラウド大会の作業コピーではアップロードボタンではなく自動保存の案内を出す */
   var isCloudCopy = (typeof cloudSession !== 'undefined' && cloudSession && cloudSession.localId === tid);
   var cloudCardHtml;
@@ -1354,9 +1622,17 @@ function renderSettings(tid){
     '<div class="muted">この大会の全データ（チーム・ポイント・ボーナス・設定・背景画像）をJSONファイルに書き出せます。書き出したファイルは、ホーム画面の「データを読み込む」から、別の端末や他の人のアプリに読み込めます。読み込んだ側では、既存の大会を上書きせず新しい大会として追加されます。</div>' +
     '<div class="row" style="margin-top:10px;"><button class="btn" id="sExport">データを書き出す</button></div>' +
     cloudCardHtml + '</div>';
+  /* トーナメント表の内容リセットはローカル大会だけが対象（クラウド大会の作業コピーは対象外） */
+  if(!isCloudCopy){
+    html += '<div class="card"><h2>トーナメント表のリセット</h2>' +
+      '<div class="muted">' + esc(t.term) + '名・ポイント・ボーナスだけを全て消して、大会名や背景画像は残したまま作り直せます。消した内容は元に戻せません。</div>' +
+      '<div class="row" style="margin-top:10px;"><button class="btn danger" id="sResetBracket">トーナメント表の内容を全て削除</button></div></div>';
+  }
   html += '<div class="row"><button class="btn" id="sBack">← トーナメント表に戻る</button><div class="spacer"></div>' +
     '<button class="btn primary" id="sSave">設定を保存</button></div>';
   app.innerHTML = html;
+  var sNameEl = document.getElementById('sName');
+  sNameEl.addEventListener('input', function(){ settingsState.name = sNameEl.value; });
   app.querySelectorAll('#sTermSeg button').forEach(function(b){
     b.addEventListener('click', function(){
       settingsState.term = b.getAttribute('data-term');
@@ -1387,13 +1663,74 @@ function renderSettings(tid){
   document.getElementById('sExport').addEventListener('click', function(){ exportTournamentData(t.id); });
   var upBtn = document.getElementById('sCloudUpload');
   if(upBtn) upBtn.addEventListener('click', function(){ uploadTournamentToCloud(t.id); });
-  document.getElementById('sBack').addEventListener('click', function(){ renderTournament(t.id); });
+  app.querySelectorAll('#sCountPicker button').forEach(function(b){
+    b.addEventListener('click', function(){
+      settingsState.round1Count = Number(b.getAttribute('data-count'));
+      app.querySelectorAll('#sCountPicker button').forEach(function(x){ x.classList.toggle('selected', x === b); });
+    });
+  });
+  document.getElementById('sStructureHelp').addEventListener('click', function(){
+    openActionHelp('structure', closeModal);
+  });
+  var resetBtn = document.getElementById('sResetBracket');
+  if(resetBtn) resetBtn.addEventListener('click', function(){ openResetBracketConfirm(t.id); });
+  document.getElementById('sBack').addEventListener('click', function(){
+    settingsState = null; /* 保存せずに戻る場合は大会名などの下書きを破棄する */
+    renderTournament(t.id);
+  });
   document.getElementById('sSave').addEventListener('click', function(){
-    t.term = settingsState.term;
-    t.settings.resolution = settingsState.resolution;
-    t.settings.overlay = settingsState.overlay;
+    var newName = Core.normalizeTournamentName(document.getElementById('sName').value);
+    if(!newName){
+      var nameErr = document.getElementById('sNameErr');
+      nameErr.style.display = 'block';
+      nameErr.textContent = '大会名を入力してください。';
+      return;
+    }
+    if(settingsState.round1Count !== t.round1Count){
+      /* 構造が変わる場合は、表の内容が全て消えるため2段階の警告を出す */
+      openStructureChangeConfirm(t, newName);
+      return;
+    }
+    applySettings(t, newName);
+    settingsState = null;
     saveData();
     renderTournament(t.id);
+  });
+}
+/* 設定項目（大会名・表記・解像度・暗幕）を大会データへ反映する */
+function applySettings(t, newName){
+  t.name = newName;
+  t.term = settingsState.term;
+  t.settings.resolution = settingsState.resolution;
+  t.settings.overlay = settingsState.overlay;
+}
+/* ================= 表の構造変更（2段階確認） =================
+   1回戦の参加数が変わると既存の表の内容は引き継げないため、全て削除して
+   新しい構造の空の表を再生成する。大会名・日程・背景画像・各種設定は保持し、
+   再生成後はチーム名の入力画面へつなぐ */
+function openStructureChangeConfirm(t, newName){
+  openModal('<h2>表の構造を変更しますか？<button type="button" class="help-btn" id="structureHelp" aria-label="表の構造の変更についての説明">？</button></h2>' +
+    '<div class="muted">1回戦の' + esc(t.term) + '数を ' + t.round1Count + ' から ' + settingsState.round1Count + ' に変更します。構造が変わるため、現在の表の内容（' + esc(t.term) + '名・全試合のポイントと勝敗結果・ボーナス）は全て削除されます。大会名・日程・背景画像・設定はそのまま残ります。</div>' +
+    '<div class="actions"><button class="btn" id="structureCancel">キャンセル</button>' +
+    '<button class="btn danger" id="structureNext">変更する</button></div>');
+  document.getElementById('structureCancel').addEventListener('click', closeModal);
+  document.getElementById('structureHelp').addEventListener('click', function(){ openActionHelp('structure', function(){ openStructureChangeConfirm(t, newName); }); });
+  document.getElementById('structureNext').addEventListener('click', function(){ openStructureChangeConfirm2(t, newName); });
+}
+function openStructureChangeConfirm2(t, newName){
+  openModal('<h2 class="danger-title">本当に変更しますか？</h2>' +
+    '<div class="error" style="margin-bottom:0;">表の内容（' + esc(t.term) + '名・ポイントと勝敗結果・ボーナス）は完全に削除され、元に戻せません。よろしいですか？</div>' +
+    '<div class="actions"><button class="btn" id="structureCancel2">キャンセル</button>' +
+    '<button class="btn danger" id="structureOk">変更して作り直す</button></div>');
+  document.getElementById('structureCancel2').addEventListener('click', closeModal);
+  document.getElementById('structureOk').addEventListener('click', function(){
+    var n = settingsState.round1Count;
+    applySettings(t, newName);
+    Core.rebuildBracket(t, new Array(n).fill(''), new Array(n / 2).fill(''));
+    settingsState = null;
+    saveData();
+    closeModal();
+    startEntryEdit(t.id, '表の構造を変更しました。新しい' + t.term + '名を入力してください。');
   });
 }
 /* ================= データの書き出し（エクスポート） =================
