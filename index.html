@@ -78,34 +78,34 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
 .entry-seed .seed-label{font-size:11px; color:var(--accent2);}
 /* トーナメント表 */
 .bracket-wrap{overflow-x:auto; overflow-y:hidden; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); touch-action:pan-x pan-y;}
-.bracket{position:relative; display:flex; width:max-content; gap:calc(44px * var(--bz,1)); padding:calc(18px * var(--bz,1)) calc(10px * var(--bz,1)) calc(18px * var(--bz,1)) calc(18px * var(--bz,1)); min-height:420px; --bz:1;}
+.bracket{position:relative; display:flex; width:max-content; gap:calc(44px * var(--bz,1)); padding:calc(18px * var(--bz,1)) calc(10px * var(--bz,1)) calc(18px * var(--bz,1)) calc(18px * var(--bz,1)); min-height:calc(420px * var(--bz,1)); --bz:1;}
 .bracket svg.connectors{position:absolute; left:0; top:0; pointer-events:none; z-index:0;}
-.bracket svg.connectors path{stroke:var(--accent); stroke-width:2; fill:none; opacity:.65;}
+.bracket svg.connectors path{stroke:var(--accent); stroke-width:calc(2px * var(--bz,1)); fill:none; opacity:.65;}
 .round-col{display:flex; flex-direction:column; flex:0 0 calc(196px * var(--bz,1)); width:calc(196px * var(--bz,1)); z-index:1;}
-.round-col h3{text-align:center; font-size:calc(14px * var(--bz,1)); margin:0 0 10px; color:var(--accent); height:calc(20px * var(--bz,1));}
-.col-matches{flex:1; display:flex; flex-direction:column; justify-content:space-around; gap:12px;}
+.round-col h3{text-align:center; font-size:calc(14px * var(--bz,1)); margin:0 0 calc(10px * var(--bz,1)); color:var(--accent); height:calc(20px * var(--bz,1));}
+.col-matches{flex:1; display:flex; flex-direction:column; justify-content:space-around; gap:calc(12px * var(--bz,1));}
 .match{
-  background:var(--panel2); border:1px solid var(--line); border-radius:10px; overflow:hidden;
+  background:var(--panel2); border:1px solid var(--line); border-radius:calc(10px * var(--bz,1)); overflow:hidden;
   cursor:pointer; user-select:none;
 }
 .match.disabled{cursor:default; opacity:.75;}
 .match .team-row{
-  display:flex; align-items:center; gap:6px; padding:calc(10px * var(--bz,1)) 10px; min-height:calc(44px * var(--bz,1));
+  display:flex; align-items:center; gap:calc(6px * var(--bz,1)); padding:calc(10px * var(--bz,1)) calc(10px * var(--bz,1)); min-height:calc(44px * var(--bz,1));
   border-bottom:1px solid var(--line); font-size:calc(14px * var(--bz,1));
 }
 .match .team-row:last-child{border-bottom:none;}
 .match .team-row .tname{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .match .team-row.winner{background:rgba(46,125,79,.35); font-weight:700;}
 .match .team-row.loser{color:var(--muted);}
-.match .team-row .score{font-weight:700; font-size:calc(15px * var(--bz,1)); min-width:22px; text-align:right;}
-.match .team-row .tbd{color:var(--muted); font-size:13px;}
+.match .team-row .score{font-weight:700; font-size:calc(15px * var(--bz,1)); min-width:calc(22px * var(--bz,1)); text-align:right;}
+.match .team-row .tbd{color:var(--muted); font-size:calc(13px * var(--bz,1));}
 .seed-badge{
-  font-size:10px; background:var(--accent2); color:#231600; border-radius:999px;
-  padding:1px 6px; font-weight:700; white-space:nowrap;
+  font-size:calc(10px * var(--bz,1)); background:var(--accent2); color:#231600; border-radius:999px;
+  padding:calc(1px * var(--bz,1)) calc(6px * var(--bz,1)); font-weight:700; white-space:nowrap;
 }
 .bonus-chip{
   font-size:calc(12px * var(--bz,1)); background:var(--bg); border:1px solid var(--line); color:var(--gold);
-  border-radius:999px; padding:4px 8px; white-space:nowrap; min-height:calc(30px * var(--bz,1));
+  border-radius:999px; padding:calc(4px * var(--bz,1)) calc(8px * var(--bz,1)); white-space:nowrap; min-height:calc(30px * var(--bz,1));
 }
 .match.ghost{
   background:transparent; border:1px dashed var(--line); color:var(--muted);
@@ -1153,8 +1153,8 @@ function buildExportCanvas(t, bgImg){
     var scale = Math.max(DW / bgImg.naturalWidth, DH / bgImg.naturalHeight);
     var bw = bgImg.naturalWidth * scale, bh = bgImg.naturalHeight * scale;
     ctx.drawImage(bgImg, (DW - bw) / 2, (DH - bh) / 2, bw, bh);
-    ctx.fillStyle = 'rgba(0,0,0,' + (typeof t.settings.overlay === 'number' ? t.settings.overlay : 0.55) + ')';
-    ctx.fillRect(0, 0, DW, DH);
+    /* 暗幕は全面ではなく、トーナメント表の範囲に合わせたパネルとして
+       配置変換（移動・拡縮）の中で描く（下の drawOverlayPanel 参照） */
   }
   /* 大会名・日程・優勝者は画像に表示しない（仕様）。トーナメント表そのものだけを描く */
   var BRUSH_FONT = '"Yuji Syuku","Kaisei Decol","Kaiti SC","STKaiti","YuKyokasho","Hiragino Mincho ProN",serif';
@@ -1167,6 +1167,14 @@ function buildExportCanvas(t, bgImg){
 
   var top = 110, bottom = 1035, areaH = bottom - top;
   var M = t.round1Count / 2;
+  /* 暗幕パネル: 表の外形（x0,y0)-(x1,y1) に余白を付けて、配置変換の中で描く。
+     表と一緒に移動・拡縮する。背景画像がある場合のみ（従来どおり） */
+  var OVERLAY_PAD = 30;
+  function drawOverlayPanel(x0, y0, x1, y1){
+    if(!bgImg) return;
+    ctx.fillStyle = 'rgba(0,0,0,' + (typeof t.settings.overlay === 'number' ? t.settings.overlay : 0.55) + ')';
+    ctx.fillRect(x0 - OVERLAY_PAD, y0 - OVERLAY_PAD, (x1 - x0) + OVERLAY_PAD * 2, (y1 - y0) + OVERLAY_PAD * 2);
+  }
   var pos = {}; /* matchId -> {x,y,w,h} yは中心 */
   var nameFontSize = 19;
 
@@ -1248,8 +1256,10 @@ function buildExportCanvas(t, bgImg){
 
   if(M === 1){
     /* 最小構成: 決勝を中央に。シード戦が決勝の場合は1回戦を左に添える */
+    var isR2Final = finalMatch.id.indexOf('r2_') === 0;
+    drawOverlayPanel(isR2Final ? 180 : finalX, finalY - finalH / 2, finalX + finalW, finalY + finalH / 2);
     drawBox(finalMatch, finalX, finalY, finalW, finalH);
-    if(finalMatch.id.indexOf('r2_') === 0){
+    if(isR2Final){
       var r1m = Core.matchById(t, 'r1_0');
       drawBox(r1m, 180, finalY, 250, 84);
       drawConnector('r1_0', finalMatch.id, 1);
@@ -1259,6 +1269,8 @@ function buildExportCanvas(t, bgImg){
     var spacing = areaH / half;
     var boxH = Math.max(36, Math.min(78, spacing - 10));
     nameFontSize = boxH >= 56 ? 19 : 14;
+    /* 暗幕パネル: 左右端の列〜列名テキスト〜最下段ボックス下端までを覆う */
+    drawOverlayPanel(30, top - 52, DW - 30, (bottom - spacing / 2) + boxH / 2);
     /* 中心Yのメモ化 */
     var centerMemo = {};
     function centerOf(mid){
