@@ -20,7 +20,7 @@ body{
 }
 header{
   position:sticky; top:0; z-index:20;
-  background:rgba(16,24,39,.95); border-bottom:1px solid var(--line);
+  background:var(--bg); border-bottom:1px solid var(--line);
   padding:12px 16px; display:flex; align-items:center; gap:10px;
 }
 header h1{font-size:17px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
@@ -147,6 +147,9 @@ input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 <footer>データはこのブラウザに保存されます（localStorage）。</footer>
 <script>
 'use strict';
+/* 再読み込み時にブラウザがスクロール位置を復元すると、先頭の内容がstickyヘッダーの下に
+   潜って見えるため、初期表示では復元を無効化して必ず先頭から表示する */
+if(typeof history !== 'undefined' && 'scrollRestoration' in history){ history.scrollRestoration = 'manual'; }
 /* ================= コアロジック（DOM非依存・テスト可能） ================= */
 var STORAGE_KEY = 'wotagei_tournament_v2';
 var MAX_SEEDS = 8;
@@ -1345,6 +1348,11 @@ function buildExportCanvas(t, bgImg){
 
 /* ================= 初期表示 ================= */
 renderHome();
+/* 初期表示は必ず先頭から（アプリ内操作のスクロール保持とは別に、読み込み時だけ先頭へ戻す） */
+try{ window.scrollTo(0, 0); }catch(e){}
+if(window.requestAnimationFrame){
+  window.requestAnimationFrame(function(){ try{ window.scrollTo(0, 0); }catch(e){} });
+}
 </script>
 </body>
 </html>
