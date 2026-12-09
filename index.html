@@ -33,6 +33,15 @@ header{
   padding:12px 16px; display:flex; align-items:center; gap:10px;
 }
 header h1{font-size:17px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.reload-btn{
+  flex:0 0 auto; width:38px; height:38px; border-radius:50%;
+  background:var(--panel2); color:var(--text); border:1px solid var(--line);
+  display:flex; align-items:center; justify-content:center; padding:0;
+}
+.reload-btn svg{width:20px; height:20px; display:block;}
+.reload-btn:active{background:var(--line);}
+.install-btn svg{width:16px; height:16px; vertical-align:-3px; margin-right:6px;}
+.install-steps{margin:0; padding-left:20px; line-height:1.9; font-size:14px;}
 main{max-width:1100px; margin:0 auto; padding:16px 12px 48px;}
 footer{color:var(--muted); font-size:12px; text-align:center; padding:20px 12px 36px;}
 button{font:inherit; cursor:pointer; touch-action:manipulation;}
@@ -150,7 +159,7 @@ input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 </style>
 </head>
 <body>
-<header><h1 id="headerTitle">ヲタ芸トーナメント管理</h1></header>
+<header><h1 id="headerTitle">ヲタ芸トーナメント管理</h1><button id="btnReload" class="reload-btn" type="button" aria-label="画面を更新"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></button></header>
 <main id="app"></main>
 <div id="modalRoot"></div>
 <footer>データはこのブラウザに保存されます（localStorage）。</footer>
@@ -425,6 +434,7 @@ function fmtDate(iso){
 /* ================= 画面遷移 ================= */
 var app = document.getElementById('app');
 var headerTitle = document.getElementById('headerTitle');
+document.getElementById('btnReload').addEventListener('click', function(){ location.reload(); });
 var modalRoot = document.getElementById('modalRoot');
 function setTitle(s){ headerTitle.textContent = s; }
 function closeModal(){ modalRoot.innerHTML = ''; }
@@ -434,12 +444,66 @@ function openModal(html){
   ov.addEventListener('click', function(e){ if(e.target === ov) closeModal(); });
 }
 
+/* ================= ホーム画面に追加 ================= */
+var deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', function(e){
+  /* Android Chrome等ではこのイベントを保持しておき、ボタンからインストールダイアログを出す */
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
+window.addEventListener('appinstalled', function(){ deferredInstallPrompt = null; });
+function isStandalone(){
+  return (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true;
+}
+function isIOSDevice(){
+  return /iphone|ipad|ipod/i.test(window.navigator.userAgent || '') ||
+    (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+}
+function openInstallGuide(){
+  var steps;
+  if(isIOSDevice()){
+    steps = '<ol class="install-steps">' +
+      '<li>ブラウザの共有ボタン（□に↑のマーク）をタップ</li>' +
+      '<li>メニューを下にスクロールして「ホーム画面に追加」を選ぶ</li>' +
+      '<li>右上の「追加」をタップ</li></ol>' +
+      '<div class="muted" style="margin-top:10px;">共有ボタンの場所はお使いのブラウザによって異なります（画面の下側や、アドレスバーの近くなど）。</div>';
+  } else {
+    steps = '<ol class="install-steps">' +
+      '<li>ブラウザのメニュー（︙）を開く</li>' +
+      '<li>「ホーム画面に追加」または「アプリをインストール」を選ぶ</li>' +
+      '<li>画面の表示にしたがって追加する</li></ol>';
+  }
+  openModal('<h2>ホーム画面に追加</h2>' +
+    '<div class="muted" style="margin-bottom:8px;">ホーム画面に追加すると、アプリのようにすぐ開けるようになります。</div>' +
+    steps +
+    '<div class="actions"><button class="btn" onclick="closeModal()">閉じる</button></div>');
+}
+function onInstallClick(){
+  if(deferredInstallPrompt){
+    var p = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    p.prompt();
+    if(p.userChoice && typeof p.userChoice.then === 'function'){
+      p.userChoice.then(function(){}, function(){});
+    }
+    return;
+  }
+  /* iOS等、自動で追加できない環境では手順を案内する */
+  openInstallGuide();
+}
+
 /* ================= ホーム ================= */
 function renderHome(){
   setTitle('ヲタ芸トーナメント管理');
+  /* すでにホーム画面から起動している場合は追加ボタンを出さない */
+  var installBtn = isStandalone() ? '' :
+    '<button class="btn install-btn" id="btnInstall" type="button">' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M12 7v6"></path><path d="M9.3 10.6 12 13.3l2.7-2.7"></path></svg>' +
+    'ホーム画面に追加</button>';
   var html = '<div class="card"><div class="row"><div><h2>大会一覧</h2>' +
     '<div class="muted">保存済みの大会は ' + DB.tournaments.length + ' 件です。</div></div><div class="spacer"></div>' +
-    '<button class="btn primary" id="btnNew">＋ 新規大会を作成</button></div></div>';
+    '<button class="btn primary" id="btnNew">＋ 新規大会を作成</button>' + installBtn + '</div></div>';
   if(DB.tournaments.length === 0){
     html += '<div class="card"><div class="muted">まだ大会がありません。「新規大会を作成」から始めてください。</div></div>';
   }
@@ -453,6 +517,8 @@ function renderHome(){
   });
   app.innerHTML = html;
   document.getElementById('btnNew').addEventListener('click', function(){ startCreate(); });
+  var btnInstallEl = document.getElementById('btnInstall');
+  if(btnInstallEl) btnInstallEl.addEventListener('click', onInstallClick);
   app.querySelectorAll('[data-open]').forEach(function(b){
     b.addEventListener('click', function(){ renderTournament(b.getAttribute('data-open')); });
   });
