@@ -1,229 +1,1040 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101827">
-<title>トーナメント管理</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ヲタ芸トーナメント管理</title>
 <style>
-:root{color-scheme:dark;--bg:#101827;--panel:#1b2638;--line:#344258;--accent:#72a7ff;--muted:#aab6c8;--good:#63c99a}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f7fb;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-main{max-width:1100px;margin:auto;padding:20px 14px 52px}header{margin:8px 0 22px}h1{font-size:25px;margin:0 0 7px}h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 10px}
-p{color:var(--muted);line-height:1.55;margin:6px 0}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0}
-label{display:block;font-size:13px;color:var(--muted);margin:8px 0 5px}
-input{width:100%;min-width:0;background:#0f1724;color:white;border:1px solid var(--line);border-radius:9px;padding:10px;font-size:15px;font-family:inherit}
-button{border:0;border-radius:10px;padding:12px 15px;font-size:15px;font-weight:650;background:var(--accent);color:#101827;cursor:pointer}
-button.secondary{background:#344258;color:white}button.danger{background:#63333d;color:white}button:disabled{opacity:.35}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.event{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}.event:last-child{border:0}
-.event strong{display:block;margin-bottom:4px}.event small,.muted,.notice{color:var(--muted)}.empty{padding:18px 0;color:var(--muted);text-align:center}
-.hidden{display:none!important}.tag{display:inline-block;padding:4px 8px;border-radius:20px;background:#293b55;color:#cfe0ff;font-size:12px;margin:2px}
-.input-bracket{display:grid;grid-template-columns:minmax(260px,1.5fr) minmax(220px,1fr);gap:14px;align-items:start}
-.input-round{border:1px solid var(--line);border-radius:12px;padding:12px;background:#111c2c}
-.input-match{border:1px solid var(--line);border-radius:10px;padding:9px;margin:9px 0;background:#1b2638}
-.input-match-title{font-size:12px;color:var(--muted);margin-bottom:6px}
-.input-match input{margin:4px 0}
-.seed-list{display:grid;grid-template-columns:1fr;gap:9px}
-.seed-entry{border:1px solid var(--line);border-radius:10px;padding:9px;background:#1b2638}
-.seed-entry small{display:block;color:var(--muted);margin-bottom:5px}
-.bracket-wrap{overflow-x:auto;padding-bottom:8px}.bracket{display:flex;gap:12px;align-items:stretch;min-width:max-content}
-.round{width:220px;display:flex;flex-direction:column;gap:10px}.round-title{font-weight:750;color:#cfe0ff;position:sticky;left:0}
-.match{border:1px solid var(--line);border-radius:11px;padding:9px;background:#111c2c}
-.slot{display:flex;justify-content:space-between;gap:6px;align-items:center;padding:8px 7px;border-radius:7px;background:#1d2a3d;margin:4px 0;font-size:13px;min-height:34px}
-.slot.winner{outline:1px solid var(--good);background:#17372f}.slot.bye{color:var(--muted);font-style:italic}
-.slot button{font-size:12px;padding:6px 8px;background:#344258;color:white;flex:none}.slot button.selected{background:var(--good);color:#10251c}
-@media(max-width:650px){.input-bracket{grid-template-columns:1fr}main{padding-left:12px;padding-right:12px}.round{width:205px}}
+:root{
+  --bg:#101827; --panel:#1b2638; --panel2:#232f47; --line:#344258;
+  --accent:#72a7ff; --accent2:#ffb454; --text:#eef3fa; --muted:#aab6c8;
+  --win:#2e7d4f; --danger:#e05d5d; --gold:#ffd34d;
+  --radius:12px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0; padding:0;}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+  min-height:100vh;
+}
+header{
+  position:sticky; top:0; z-index:20;
+  background:rgba(16,24,39,.95); border-bottom:1px solid var(--line);
+  padding:12px 16px; display:flex; align-items:center; gap:10px;
+}
+header h1{font-size:17px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+main{max-width:1100px; margin:0 auto; padding:16px 12px 48px;}
+footer{color:var(--muted); font-size:12px; text-align:center; padding:20px 12px 36px;}
+button{font:inherit; cursor:pointer;}
+.btn{
+  background:var(--panel2); color:var(--text); border:1px solid var(--line);
+  border-radius:10px; padding:10px 14px; font-size:14px; min-height:44px;
+}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:#0b1526; font-weight:700;}
+.btn.danger{background:transparent; border-color:var(--danger); color:var(--danger);}
+.btn.small{min-height:36px; padding:6px 10px; font-size:13px;}
+.btn:disabled{opacity:.45; cursor:default;}
+.card{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px; margin-bottom:12px;}
+.card h2{margin:0 0 8px; font-size:16px;}
+.muted{color:var(--muted); font-size:13px; line-height:1.6;}
+.row{display:flex; gap:8px; align-items:center; flex-wrap:wrap;}
+.spacer{flex:1;}
+label.field{display:block; margin-bottom:12px; font-size:13px; color:var(--muted);}
+label.field > span{display:block; margin-bottom:6px;}
+input[type="text"],input[type="number"],input[type="datetime-local"],select{
+  width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line);
+  border-radius:10px; padding:11px 12px; font-size:16px; min-height:44px;
+}
+input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
+.error{background:#3d1f24; border:1px solid var(--danger); color:#ffb3b3; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.6; margin-bottom:12px; white-space:pre-line;}
+.notice{background:#1d3049; border:1px solid var(--accent); color:#cfe2ff; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.6; margin-bottom:12px;}
+.champ{
+  background:linear-gradient(135deg,#3a2f10,#57450f); border:1px solid var(--gold);
+  color:var(--gold); border-radius:var(--radius); padding:14px; font-size:18px; font-weight:700;
+  text-align:center; margin-bottom:14px;
+}
+/* 大会一覧 */
+.event-item{display:flex; gap:10px; align-items:center;}
+.event-item .info{flex:1; min-width:0;}
+.event-item .name{font-size:16px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.badge{display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--muted);}
+.badge.status{color:var(--accent); border-color:var(--accent);}
+/* 作成画面: 表形式入力 */
+.count-picker{display:flex; gap:8px; flex-wrap:wrap;}
+.count-picker button{
+  background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px;
+  min-width:52px; min-height:44px; font-size:15px;
+}
+.count-picker button.selected{background:var(--accent); color:#0b1526; border-color:var(--accent); font-weight:700;}
+.entry-scroll{overflow-x:auto; padding-bottom:8px;}
+.entry-grid{min-width:560px; display:flex; flex-direction:column; gap:10px;}
+.entry-head,.entry-row{display:grid; grid-template-columns:1fr 34px 220px; gap:6px; align-items:stretch;}
+.entry-head{font-size:13px; color:var(--muted); text-align:center;}
+.entry-match{background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px; display:flex; flex-direction:column; gap:6px;}
+.entry-match .vs{text-align:center; color:var(--muted); font-size:11px;}
+.entry-arrow{display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:16px;}
+.entry-seed{background:#26243a; border:1px dashed var(--accent2); border-radius:10px; padding:8px; display:flex; flex-direction:column; gap:6px; justify-content:center;}
+.entry-seed .seed-label{font-size:11px; color:var(--accent2);}
+/* トーナメント表 */
+.bracket-wrap{overflow-x:auto; overflow-y:hidden; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel);}
+.bracket{position:relative; display:flex; gap:44px; padding:18px; min-height:420px;}
+.bracket svg.connectors{position:absolute; left:0; top:0; pointer-events:none; z-index:0;}
+.bracket svg.connectors path{stroke:var(--accent); stroke-width:2; fill:none; opacity:.65;}
+.round-col{display:flex; flex-direction:column; min-width:196px; z-index:1;}
+.round-col h3{text-align:center; font-size:14px; margin:0 0 10px; color:var(--accent); height:20px;}
+.col-matches{flex:1; display:flex; flex-direction:column; justify-content:space-around; gap:12px;}
+.match{
+  background:var(--panel2); border:1px solid var(--line); border-radius:10px; overflow:hidden;
+  cursor:pointer; user-select:none;
+}
+.match.disabled{cursor:default; opacity:.75;}
+.match .team-row{
+  display:flex; align-items:center; gap:6px; padding:10px 10px; min-height:44px;
+  border-bottom:1px solid var(--line); font-size:14px;
+}
+.match .team-row:last-child{border-bottom:none;}
+.match .team-row .tname{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.match .team-row.winner{background:rgba(46,125,79,.35); font-weight:700;}
+.match .team-row.loser{color:var(--muted);}
+.match .team-row .score{font-weight:700; font-size:15px; min-width:22px; text-align:right;}
+.match .team-row .tbd{color:var(--muted); font-size:13px;}
+.seed-badge{
+  font-size:10px; background:var(--accent2); color:#231600; border-radius:999px;
+  padding:1px 6px; font-weight:700; white-space:nowrap;
+}
+.bonus-chip{
+  font-size:12px; background:var(--bg); border:1px solid var(--line); color:var(--gold);
+  border-radius:999px; padding:4px 8px; white-space:nowrap; min-height:30px;
+}
+.match.ghost{
+  background:transparent; border:1px dashed var(--line); color:var(--muted);
+  display:flex; align-items:center; justify-content:center; text-align:center;
+  font-size:12px; padding:12px; cursor:default; line-height:1.5; min-height:88px;
+}
+/* モーダル */
+.modal-overlay{
+  position:fixed; inset:0; background:rgba(0,0,0,.65); z-index:50;
+  display:flex; align-items:center; justify-content:center; padding:16px;
+}
+.modal{
+  background:var(--panel); border:1px solid var(--line); border-radius:14px;
+  width:100%; max-width:420px; max-height:88vh; overflow-y:auto; padding:18px;
+}
+.modal h2{margin:0 0 12px; font-size:16px;}
+.modal .actions{display:flex; gap:8px; margin-top:16px;}
+.modal .actions .btn{flex:1;}
+.bonus-count{font-size:40px; font-weight:800; text-align:center; margin:10px 0;}
+.bonus-btns{display:flex; gap:12px; justify-content:center;}
+.bonus-btns button{
+  width:64px; height:64px; border-radius:50%; font-size:28px;
+  background:var(--panel2); color:var(--text); border:1px solid var(--line);
+}
+input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
+.bg-preview{width:100%; border-radius:10px; border:1px solid var(--line); margin-top:8px;}
+.export-preview{width:100%; border-radius:10px; border:1px solid var(--line); background:#000;}
+.seg{display:flex; gap:8px;}
+.seg button{flex:1; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:10px; min-height:44px; font-size:14px;}
+.seg button.selected{background:var(--accent); color:#0b1526; border-color:var(--accent); font-weight:700;}
 </style>
 </head>
 <body>
-<main>
-<header><h1>トーナメント管理</h1><p>大会ごとにチームと対戦結果を保存できるよ。</p></header>
-<section id="home">
- <div class="panel">
-  <h2>新しい大会を作成</h2>
-  <label for="eventName">大会名</label><input id="eventName" maxlength="60" placeholder="例：ヲタ芸バトル vol.1">
-  <div class="actions"><button id="createBtn">大会を作成</button></div>
-  <p class="notice">大会データはこのブラウザ内に保存されるよ。ブラウザのデータ削除に備えて、バックアップも定期的に取ってね。</p>
- </div>
- <div class="panel"><h2>保存済みの大会</h2><div id="eventList" class="empty">まだ大会がありません。</div></div>
-</section>
-<section id="editor" class="hidden">
- <div class="actions" style="margin:0 0 12px"><button class="secondary" id="backBtn">← 大会一覧へ</button></div>
- <div class="panel">
-  <h2 id="editorTitle">大会設定</h2>
-  <p>通常チームは最大16、シードチームは最大8。合計24チームまで登録できるよ。</p>
-  <div class="input-bracket">
-   <div class="input-round">
-    <h3>通常チーム・初戦の対戦枠</h3>
-    <p class="notice">対戦させたい組み合わせごとに、上下の枠へ入力してね。最大16チーム。</p>
-    <div id="regularInputs"></div>
-   </div>
-   <div class="input-round">
-    <h3>シードチーム・初戦免除枠</h3>
-    <p class="notice">ここに登録したチームは初戦を行わず、次のラウンドへ進むよ。最大8チーム。</p>
-    <div id="seedInputs" class="seed-list"></div>
-   </div>
-  </div>
-  <p id="regularCount" class="notice">通常 0 / 16 チーム</p>
-  <p id="seedCount" class="notice">シード 0 / 8 チーム</p>
-  <div id="validation" class="notice"></div>
-  <div class="actions"><button id="generateBtn">保存してトーナメント表を生成</button></div>
- </div>
- <div class="panel">
-  <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
-   <h2 style="margin:0">トーナメント表</h2><span id="bracketSummary" class="tag">未生成</span>
-  </div>
-  <p>勝者を選ぶと次のラウンドへ自動で進むよ。</p>
-  <div id="bracketArea" class="empty">チームを登録して「トーナメント表を生成」を押してね。</div>
- </div>
-</section>
-</main>
+<header><h1 id="headerTitle">ヲタ芸トーナメント管理</h1></header>
+<main id="app"></main>
+<div id="modalRoot"></div>
+<footer>データはこのブラウザに保存されます（localStorage）。</footer>
 <script>
-const KEY='wotagei-tournament-events-v1';
-let events=[],currentId=null;
-const $=id=>document.getElementById(id);
-function uid(){return crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2);}
-function save(){localStorage.setItem(KEY,JSON.stringify(events));}
-function current(){return events.find(e=>e.id===currentId);}
-function namesFromInputs(container){return [...container.querySelectorAll('input')].map(x=>x.value.trim()).filter(Boolean);}
-function makeInput(placeholder,value=''){
- const input=document.createElement('input');input.type='text';input.maxLength=40;input.placeholder=placeholder;input.value=value;
- input.addEventListener('input',updateCounts);return input;
-}
-function buildEntryInputs(e){
- const regular=$('regularInputs'),seeds=$('seedInputs');regular.innerHTML='';seeds.innerHTML='';
- const oldR=e.regularTeams||[],oldS=e.seedTeams||[];
- for(let i=0;i<8;i++){
-  const card=document.createElement('div');card.className='input-match';
-  const title=document.createElement('div');title.className='input-match-title';title.textContent=`初戦 ${i+1}`;
-  card.append(title,makeInput(`対戦チーム ${i*2+1}`,oldR[i*2]||''),makeInput(`対戦チーム ${i*2+2}`,oldR[i*2+1]||''));
-  regular.append(card);
- }
- for(let i=0;i<8;i++){
-  const card=document.createElement('div');card.className='seed-entry';
-  const small=document.createElement('small');small.textContent=`シード ${i+1} ／ 初戦免除`;
-  card.append(small,makeInput(`シードチーム ${i+1}`,oldS[i]||''));seeds.append(card);
- }
-}
-function renderHome(){
- $('home').classList.remove('hidden');$('editor').classList.add('hidden');
- const list=$('eventList');list.innerHTML='';
- if(!events.length){list.className='empty';list.textContent='まだ大会がありません。';return;}
- list.className='';
- events.forEach(e=>{
-  const row=document.createElement('div');row.className='event';
-  const info=document.createElement('div'),name=document.createElement('strong'),small=document.createElement('small');
-  name.textContent=e.name;small.textContent='作成日：'+new Date(e.createdAt).toLocaleDateString('ja-JP');info.append(name,small);
-  const btn=document.createElement('button');btn.className='secondary';btn.textContent='開く';btn.onclick=()=>openEvent(e.id);
-  row.append(info,btn);list.append(row);
- });
-}
-function openEvent(id){
- currentId=id;const e=current();
- $('home').classList.add('hidden');$('editor').classList.remove('hidden');$('editorTitle').textContent=e.name;
- buildEntryInputs(e);updateCounts();renderBracket();
-}
-function updateCounts(){
- const r=namesFromInputs($('regularInputs')),s=namesFromInputs($('seedInputs'));
- $('regularCount').textContent=`通常 ${r.length} / 16 チーム`;$('seedCount').textContent=`シード ${s.length} / 8 チーム`;
- const errors=[];
- if(r.length>16)errors.push('通常チームは16チームまでだよ。');
- if(s.length>8)errors.push('シードチームは8チームまでだよ。');
- if(r.length+s.length>24)errors.push('合計24チームを超えているよ。');
- if(!r.length)errors.push('通常参加チームを1チーム以上入力してね。');
- if(r.length+s.length<2)errors.push('大会には合計2チーム以上必要だよ。');
- if(new Set([...r,...s]).size!==r.length+s.length)errors.push('チーム名が重複しているよ。');
- $('validation').textContent=errors.join(' ');
- $('generateBtn').disabled=errors.length>0;
-}
-$('createBtn').onclick=()=>{
- const name=$('eventName').value.trim();if(!name){alert('大会名を入力してね。');return;}
- const e={id:uid(),name,createdAt:new Date().toISOString(),regularTeams:[],seedTeams:[],rounds:[]};
- events.unshift(e);save();$('eventName').value='';openEvent(e.id);
-};
-$('backBtn').onclick=()=>{save();renderHome();};
-$('generateBtn').onclick=()=>{
- const e=current();if(!e)return;
- const regular=namesFromInputs($('regularInputs')),seeds=namesFromInputs($('seedInputs'));
- if(regular.length>16||seeds.length>8||regular.length+seeds.length>24||!regular.length||regular.length+seeds.length<2){updateCounts();return;}
- const total=regular.length+seeds.length,size=2**Math.ceil(Math.log2(total)),byeCount=size-total;
- if(seeds.length>byeCount){alert(`現在のチーム数ではシード全員を初戦免除にできないよ。シードは最大${byeCount}チームまでにしてね。`);return;}
- // 文字列を必ず {id,name,seed} のチームオブジェクトに変換する
- const seedObjects=seeds.map(name=>({id:uid(),name,seed:true}));
- const regularObjects=regular.map(name=>({id:uid(),name,seed:false}));
- // まず通常チームの組み合わせを入力順に作成し、残りの初戦免除枠に通常チームを割り当てる
- const regularByeCount=byeCount-seedObjects.length;
- const regularByes=regularObjects.slice(0,regularByeCount);
- const playing=regularObjects.slice(regularByeCount);
- const round1=[];
- for(let i=0;i<playing.length;i+=2){
-  round1.push({id:uid(),a:playing[i],b:playing[i+1]||null,winnerId:null,bye:false});
- }
- [...seedObjects,...regularByes].forEach(t=>{
-  round1.push({id:uid(),a:t,b:null,winnerId:t.id,bye:true});
- });
- let rounds=[round1],prev=round1;
- while(prev.length>1){
-  const next=[];
-  for(let i=0;i<prev.length;i+=2){
-   next.push({id:uid(),from:[prev[i].id,prev[i+1].id],a:null,b:null,winnerId:null,bye:false});
-  }
-  rounds.push(next);prev=next;
- }
- e.regularTeams=regular;e.seedTeams=seeds;e.rounds=rounds;e.generatedAt=new Date().toISOString();
- save();renderBracket();
-};
-function matchWinner(m){if(!m)return null;if(m.bye)return m.a;if(!m.winnerId)return null;return [m.a,m.b].find(t=>t&&t.id===m.winnerId)||null;}
-function resolveRounds(rounds){
- for(let ri=1;ri<rounds.length;ri++){
-  const prev=rounds[ri-1],cur=rounds[ri];
-  cur.forEach(m=>{
-   const a=matchWinner(prev.find(x=>x.id===m.from[0]));
-   const b=matchWinner(prev.find(x=>x.id===m.from[1]));
-   const oldA=m.a&&m.a.id,oldB=m.b&&m.b.id;
-   m.a=a?{...a}:null;m.b=b?{...b}:null;
-   if(oldA!==(m.a&&m.a.id)||oldB!==(m.b&&m.b.id))m.winnerId=null;
-   if(m.a&&!m.b){m.winnerId=m.a.id;m.bye=true;}
-   else if(!m.a&&m.b){m.winnerId=m.b.id;m.bye=true;}
-   else m.bye=false;
-  });
- }
-}
-function renderBracket(){
- const e=current();if(!e)return;const area=$('bracketArea');area.innerHTML='';
- if(!e.rounds||!e.rounds.length){area.className='empty';area.textContent='チームを登録して「トーナメント表を生成」を押してね。';$('bracketSummary').textContent='未生成';return;}
- resolveRounds(e.rounds);save();area.className='bracket-wrap';
- const total=(e.regularTeams||[]).length+(e.seedTeams||[]).length;
- $('bracketSummary').textContent=`${total}チーム（通常 ${e.regularTeams.length}・シード ${e.seedTeams.length}）`;
- const bracket=document.createElement('div');bracket.className='bracket';
- e.rounds.forEach((round,ri)=>{
-  const col=document.createElement('div');col.className='round';
-  const title=document.createElement('div');title.className='round-title';title.textContent=ri===0?'初戦':(ri+1)+'回戦';col.append(title);
-  round.forEach(m=>{
-   const card=document.createElement('div');card.className='match';
-   if(m.bye){
-    const t=m.a||m.b;const slot=document.createElement('div');slot.className='slot bye';
-    slot.textContent=(t?t.name:'チーム未設定')+' ／ '+(t&&t.seed?'シード・初戦免除':'初戦免除');card.append(slot);
-   }else{
-    [m.a,m.b].forEach(team=>{
-     const slot=document.createElement('div');slot.className='slot'+(team&&m.winnerId===team.id?' winner':'');
-     const name=document.createElement('span');name.textContent=team?team.name:'勝者待ち';slot.append(name);
-     if(team){const btn=document.createElement('button');btn.textContent=m.winnerId===team.id?'勝者':'勝ち';btn.className=m.winnerId===team.id?'selected':'';btn.onclick=()=>setWinner(ri,m.id,team.id);slot.append(btn);}
-     card.append(slot);
+'use strict';
+/* ================= コアロジック（DOM非依存・テスト可能） ================= */
+var STORAGE_KEY = 'wotagei_tournament_v2';
+var MAX_SEEDS = 8;
+var ROUND1_OPTIONS = [2,4,8,16,32,64];
+
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+var Core = {
+  /* entrants: [{id,name,kind}] kind: 'round1' | 'seed'
+     seedsByMatch: [entrantId|null, ...] 長さ = 1回戦の試合数 */
+  buildMatches: function(round1Ids, seedsByMatch){
+    var matches = [];
+    var groups = [];
+    var M = round1Ids.length / 2;
+    var g1 = [];
+    var i, id;
+    for(i=0;i<M;i++){
+      id = 'r1_' + i;
+      matches.push({id:id, group:0, index:i, aSrc:{entrant:round1Ids[2*i]}, bSrc:{entrant:round1Ids[2*i+1]}, scoreA:null, scoreB:null});
+      g1.push(id);
+    }
+    groups.push(g1);
+    var advancer = [];
+    var g2 = [];
+    for(i=0;i<M;i++){
+      if(seedsByMatch[i]){
+        id = 'r2_' + i;
+        matches.push({id:id, group:1, index:i, aSrc:{match:'r1_' + i}, bSrc:{entrant:seedsByMatch[i]}, scoreA:null, scoreB:null});
+        g2.push(id);
+        advancer.push(id);
+      }else{
+        advancer.push('r1_' + i);
+      }
+    }
+    if(g2.length) groups.push(g2);
+    var pool = advancer.slice();
+    var level = 0;
+    while(pool.length > 1){
+      var g = [];
+      var next = [];
+      for(var k=0;k<pool.length;k+=2){
+        id = 'x_' + level + '_' + (k/2);
+        matches.push({id:id, group:groups.length, index:k/2, aSrc:{match:pool[k]}, bSrc:{match:pool[k+1]}, scoreA:null, scoreB:null});
+        g.push(id);
+        next.push(id);
+      }
+      groups.push(g);
+      pool = next;
+      level++;
+    }
+    return {matches:matches, groups:groups, finalMatchId: pool[0]};
+  },
+  groupName: function(groupIndex, groupCount){
+    if(groupIndex === groupCount - 1) return '決勝';
+    if(groupIndex === groupCount - 2) return '準決勝';
+    return (groupIndex + 1) + '回戦';
+  },
+  matchById: function(t, id){
+    for(var i=0;i<t.matches.length;i++) if(t.matches[i].id === id) return t.matches[i];
+    return null;
+  },
+  srcParticipant: function(t, src){
+    if(src.entrant) return src.entrant;
+    var m = Core.matchById(t, src.match);
+    return m ? Core.winnerOf(t, m) : null;
+  },
+  participantsOf: function(t, match){
+    return [Core.srcParticipant(t, match.aSrc), Core.srcParticipant(t, match.bSrc)];
+  },
+  winnerOf: function(t, match){
+    if(match.scoreA === null || match.scoreB === null) return null;
+    if(match.scoreA === match.scoreB) return null;
+    var p = Core.participantsOf(t, match);
+    return match.scoreA > match.scoreB ? p[0] : p[1];
+  },
+  /* この試合の勝者を直接/間接に使う試合のid一覧 */
+  downstreamIds: function(t, matchId){
+    var result = [];
+    var seen = {};
+    var queue = [matchId];
+    seen[matchId] = true;
+    while(queue.length){
+      var cur = queue.shift();
+      for(var i=0;i<t.matches.length;i++){
+        var m = t.matches[i];
+        if(seen[m.id]) continue;
+        if((m.aSrc.match === cur) || (m.bSrc.match === cur)){
+          seen[m.id] = true;
+          result.push(m.id);
+          queue.push(m.id);
+        }
+      }
+    }
+    return result;
+  },
+  downstreamWithScores: function(t, matchId){
+    return Core.downstreamIds(t, matchId).filter(function(id){
+      var m = Core.matchById(t, id);
+      return m && (m.scoreA !== null || m.scoreB !== null);
     });
-   }
-   col.append(card);
+  },
+  /* スコアを適用し、下流の結果をリセットする。リセットした試合idを返す */
+  applyScore: function(t, matchId, scoreA, scoreB){
+    var cleared = Core.downstreamIds(t, matchId);
+    cleared.forEach(function(id){
+      var m = Core.matchById(t, id);
+      if(m){ m.scoreA = null; m.scoreB = null; }
+    });
+    var m = Core.matchById(t, matchId);
+    m.scoreA = scoreA; m.scoreB = scoreB;
+    return cleared;
+  },
+  championId: function(t){
+    var f = Core.matchById(t, t.finalMatchId);
+    return f ? Core.winnerOf(t, f) : null;
+  },
+  statusOf: function(t){
+    if(Core.championId(t)) return '終了';
+    var any = t.matches.some(function(m){ return m.scoreA !== null; });
+    return any ? '進行中' : '未開始';
+  },
+  totalEntrants: function(t){ return t.entrants.length; }
+};
+if(typeof globalThis !== 'undefined') globalThis.WotageiCore = Core;
+</script>
+<script>
+'use strict';
+/* ================= 保存 ================= */
+function loadData(){
+  try{
+    var raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) return {tournaments:[]};
+    var d = JSON.parse(raw);
+    if(!d || !Array.isArray(d.tournaments)) return {tournaments:[]};
+    return d;
+  }catch(e){ return {tournaments:[]}; }
+}
+function saveData(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(DB)); }
+var DB = loadData();
+function findTournament(id){
+  for(var i=0;i<DB.tournaments.length;i++) if(DB.tournaments[i].id === id) return DB.tournaments[i];
+  return null;
+}
+function entrantName(t, entrantId){
+  if(!entrantId) return null;
+  for(var i=0;i<t.entrants.length;i++) if(t.entrants[i].id === entrantId) return t.entrants[i].name;
+  return null;
+}
+function entrantKind(t, entrantId){
+  for(var i=0;i<t.entrants.length;i++) if(t.entrants[i].id === entrantId) return t.entrants[i].kind;
+  return null;
+}
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
   });
-  bracket.append(col);
- });
- area.append(bracket);
 }
-function setWinner(ri,matchId,teamId){
- const e=current(),m=e.rounds[ri].find(x=>x.id===matchId);if(!m)return;
- m.winnerId=m.winnerId===teamId?null:teamId;
- for(let r=ri+1;r<e.rounds.length;r++)e.rounds[r].forEach(x=>x.winnerId=null);
- resolveRounds(e.rounds);save();renderBracket();
+function fmtDate(iso){
+  if(!iso) return '日時未設定';
+  var d = new Date(iso);
+  if(isNaN(d.getTime())) return iso;
+  return d.toLocaleString('ja-JP', {year:'numeric', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'});
 }
-load();
+
+/* ================= 画面遷移 ================= */
+var app = document.getElementById('app');
+var headerTitle = document.getElementById('headerTitle');
+var modalRoot = document.getElementById('modalRoot');
+function setTitle(s){ headerTitle.textContent = s; }
+function closeModal(){ modalRoot.innerHTML = ''; }
+function openModal(html){
+  modalRoot.innerHTML = '<div class="modal-overlay"><div class="modal">' + html + '</div></div>';
+  var ov = modalRoot.querySelector('.modal-overlay');
+  ov.addEventListener('click', function(e){ if(e.target === ov) closeModal(); });
+}
+
+/* ================= ホーム ================= */
+function renderHome(){
+  setTitle('ヲタ芸トーナメント管理');
+  var html = '<div class="card"><div class="row"><div><h2>大会一覧</h2>' +
+    '<div class="muted">保存済みの大会は ' + DB.tournaments.length + ' 件です。</div></div><div class="spacer"></div>' +
+    '<button class="btn primary" id="btnNew">＋ 新規大会を作成</button></div></div>';
+  if(DB.tournaments.length === 0){
+    html += '<div class="card"><div class="muted">まだ大会がありません。「新規大会を作成」から始めてください。</div></div>';
+  }
+  DB.tournaments.forEach(function(t){
+    html += '<div class="card event-item"><div class="info">' +
+      '<div class="name">' + esc(t.name) + '</div>' +
+      '<div class="muted">' + esc(fmtDate(t.date)) + ' ／ ' + esc(t.term) + ' ' + Core.totalEntrants(t) + ' ／ ' +
+      '<span class="badge status">' + esc(Core.statusOf(t)) + '</span></div></div>' +
+      '<button class="btn" data-open="' + t.id + '">開く</button>' +
+      '<button class="btn danger small" data-del="' + t.id + '">削除</button></div>';
+  });
+  app.innerHTML = html;
+  document.getElementById('btnNew').addEventListener('click', function(){ startCreate(); });
+  app.querySelectorAll('[data-open]').forEach(function(b){
+    b.addEventListener('click', function(){ renderTournament(b.getAttribute('data-open')); });
+  });
+  app.querySelectorAll('[data-del]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var t = findTournament(b.getAttribute('data-del'));
+      if(t && confirm('大会「' + t.name + '」を削除しますか？この操作は元に戻せません。')){
+        DB.tournaments = DB.tournaments.filter(function(x){ return x.id !== t.id; });
+        saveData(); renderHome();
+      }
+    });
+  });
+}
+
+/* ================= 大会作成 ================= */
+var createState = null;
+function startCreate(){
+  createState = {
+    name:'', date:'', term:'チーム', round1Count:16,
+    round1Names: new Array(16).fill(''),
+    seedNames: new Array(8).fill('')
+  };
+  renderCreate('');
+}
+function resizeCreateArrays(){
+  var n = createState.round1Count;
+  var m = n / 2;
+  var r = new Array(n).fill('');
+  createState.round1Names.forEach(function(v,i){ if(i < n) r[i] = v; });
+  createState.round1Names = r;
+  var s = new Array(m).fill('');
+  createState.seedNames.forEach(function(v,i){ if(i < m) s[i] = v; });
+  createState.seedNames = s;
+}
+function captureCreateInputs(){
+  var nameEl = document.getElementById('cName'); if(nameEl) createState.name = nameEl.value;
+  var dateEl = document.getElementById('cDate'); if(dateEl) createState.date = dateEl.value;
+  app.querySelectorAll('[data-r1]').forEach(function(inp){
+    createState.round1Names[Number(inp.getAttribute('data-r1'))] = inp.value;
+  });
+  app.querySelectorAll('[data-seed]').forEach(function(inp){
+    createState.seedNames[Number(inp.getAttribute('data-seed'))] = inp.value;
+  });
+}
+function renderCreate(errMsg){
+  setTitle('新規大会を作成');
+  var cs = createState;
+  var M = cs.round1Count / 2;
+  var html = '';
+  html += '<div class="card"><h2>基本設定</h2>' +
+    '<label class="field"><span>大会名</span><input type="text" id="cName" placeholder="例：第3回 ヲタ芸大会" value="' + esc(cs.name) + '"></label>' +
+    '<label class="field"><span>日時</span><input type="datetime-local" id="cDate" value="' + esc(cs.date) + '"></label>' +
+    '<label class="field"><span>表記（大会の中で使う呼び方）</span></label>' +
+    '<div class="seg" id="cTermSeg">' +
+      '<button type="button" data-term="参加者" class="' + (cs.term === '参加者' ? 'selected' : '') + '">参加者</button>' +
+      '<button type="button" data-term="チーム" class="' + (cs.term === 'チーム' ? 'selected' : '') + '">チーム</button></div>' +
+    '<div class="muted" style="margin-top:8px;">この大会では「' + esc(cs.term) + '」という表記で統一されます。あとから設定でも変更できます。</div></div>';
+  html += '<div class="card"><h2>1回戦の' + esc(cs.term) + '数</h2>' +
+    '<div class="count-picker" id="cCountPicker">' +
+    ROUND1_OPTIONS.map(function(n){
+      return '<button type="button" data-count="' + n + '" class="' + (cs.round1Count === n ? 'selected' : '') + '">' + n + '</button>';
+    }).join('') + '</div>' +
+    '<div class="muted" style="margin-top:8px;">1回戦で対戦する' + esc(cs.term) + 'の数は、2・4・8・16・32・64のどれかになるようにしてください。入りきらない' + esc(cs.term) + 'は、2回戦のシード枠に入れてください。</div></div>';
+  html += '<div class="card"><h2>トーナメント表の形で入力</h2>' +
+    '<div class="muted" style="margin-bottom:10px;">左の枠が1回戦の対戦です（すべて入力してください）。右の枠が2回戦のシード枠です。シード枠に入力した' + esc(cs.term) + 'がシード' + esc(cs.term) + 'になります（シードは合計' + MAX_SEEDS + 'まで、空欄ならシードなし）。対戦は入力した配置の通りに決まります。</div>';
+  if(errMsg) html += '<div class="error">' + esc(errMsg) + '</div>';
+  html += '<div class="entry-scroll"><div class="entry-grid">' +
+    '<div class="entry-head"><div>1回戦</div><div></div><div>2回戦のシード枠</div></div>';
+  for(var i=0;i<M;i++){
+    html += '<div class="entry-row">' +
+      '<div class="entry-match">' +
+        '<input type="text" data-r1="' + (2*i) + '" placeholder="' + esc(cs.term) + '名（第' + (i+1) + '試合）" value="' + esc(cs.round1Names[2*i]) + '">' +
+        '<div class="vs">vs</div>' +
+        '<input type="text" data-r1="' + (2*i+1) + '" placeholder="' + esc(cs.term) + '名（第' + (i+1) + '試合）" value="' + esc(cs.round1Names[2*i+1]) + '">' +
+      '</div>' +
+      '<div class="entry-arrow">→</div>' +
+      '<div class="entry-seed"><div class="seed-label">シード枠（第' + (i+1) + '試合の勝者と対戦）</div>' +
+        '<input type="text" data-seed="' + i + '" placeholder="シード' + esc(cs.term) + '名（空欄可）" value="' + esc(cs.seedNames[i]) + '">' +
+      '</div></div>';
+  }
+  html += '</div></div></div>';
+  html += '<div class="row"><button class="btn" id="cBack">ホームに戻る</button><div class="spacer"></div>' +
+    '<button class="btn primary" id="cCreate">この内容で大会を作成</button></div>';
+  app.innerHTML = html;
+  document.getElementById('cBack').addEventListener('click', renderHome);
+  app.querySelectorAll('#cTermSeg button').forEach(function(b){
+    b.addEventListener('click', function(){ captureCreateInputs(); cs.term = b.getAttribute('data-term'); renderCreate(''); });
+  });
+  app.querySelectorAll('#cCountPicker button').forEach(function(b){
+    b.addEventListener('click', function(){ captureCreateInputs(); cs.round1Count = Number(b.getAttribute('data-count')); resizeCreateArrays(); renderCreate(''); });
+  });
+  document.getElementById('cCreate').addEventListener('click', submitCreate);
+}
+function submitCreate(){
+  captureCreateInputs();
+  var cs = createState;
+  var name = cs.name.trim();
+  if(!name){ renderCreate('大会名を入力してください。'); return; }
+  var r1 = cs.round1Names.map(function(s){ return s.trim(); });
+  var seeds = cs.seedNames.map(function(s){ return s.trim(); });
+  if(r1.some(function(s){ return !s; })){
+    renderCreate('1回戦の枠はすべて入力してください。\n1回戦で対戦する' + cs.term + 'の数は、2・4・8・16・32・64のどれかになるようにしてください。入りきらない' + cs.term + 'は、2回戦のシード枠に入れてください。');
+    return;
+  }
+  var seedCount = seeds.filter(function(s){ return !!s; }).length;
+  if(seedCount > MAX_SEEDS){
+    renderCreate('シードは合計' + MAX_SEEDS + 'までです。今は ' + seedCount + ' 件入力されています。シード枠の入力を減らしてください。');
+    return;
+  }
+  var all = r1.concat(seeds.filter(function(s){ return !!s; }));
+  var seen = {}, dup = null;
+  all.forEach(function(n){ if(seen[n]) dup = n; seen[n] = true; });
+  if(dup){ renderCreate('同じ名前が重複しています：「' + dup + '」。名前はすべて異なるものにしてください。'); return; }
+  /* 大会データを構築 */
+  var entrants = [];
+  var round1Ids = r1.map(function(n, i){
+    var id = 'p' + i; entrants.push({id:id, name:n, kind:'round1'}); return id;
+  });
+  var seedsByMatch = seeds.map(function(n){
+    if(!n) return null;
+    var id = 's' + entrants.length;
+    entrants.push({id:id, name:n, kind:'seed'});
+    return id;
+  });
+  var built = Core.buildMatches(round1Ids, seedsByMatch);
+  var t = {
+    id: uid(), name: name, date: cs.date, term: cs.term,
+    round1Count: cs.round1Count,
+    entrants: entrants, matches: built.matches, groups: built.groups, finalMatchId: built.finalMatchId,
+    bonus: {},
+    settings: { bg: null, overlay: 0.55, resolution: 1920 }
+  };
+  entrants.forEach(function(e){ t.bonus[e.id] = 0; });
+  DB.tournaments.push(t);
+  saveData();
+  renderTournament(t.id);
+}
+</script>
+<script>
+'use strict';
+/* ================= トーナメント表 ================= */
+var currentTournamentId = null;
+function bonusChipHTML(t, entrantId){
+  if(!entrantId) return '';
+  var n = t.bonus[entrantId] || 0;
+  return '<button type="button" class="bonus-chip" data-bonus="' + entrantId + '" title="ボーナス個数を変更">🎁×' + n + '</button>';
+}
+function teamRowHTML(t, match, side){
+  var p = Core.participantsOf(t, match);
+  var pid = side === 0 ? p[0] : p[1];
+  var score = side === 0 ? match.scoreA : match.scoreB;
+  var winner = Core.winnerOf(t, match);
+  var cls = '';
+  if(winner && pid) cls = (winner === pid) ? 'winner' : 'loser';
+  var html = '<div class="team-row ' + cls + '">';
+  if(!pid){
+    html += '<span class="tname tbd">対戦相手待ち</span>';
+  }else{
+    html += '<span class="tname">' + esc(entrantName(t, pid)) + '</span>';
+    /* シードバッジは2回戦のシード枠位置（=2回戦の試合でシード本人が登場する行）にだけ表示 */
+    if(match.id.indexOf('r2_') === 0 && entrantKind(t, pid) === 'seed'){
+      html += '<span class="seed-badge">シード</span>';
+    }
+    html += bonusChipHTML(t, pid);
+    if(score !== null) html += '<span class="score">' + score + '</span>';
+  }
+  return html + '</div>';
+}
+function renderTournament(tid){
+  var t = findTournament(tid);
+  if(!t){ renderHome(); return; }
+  currentTournamentId = tid;
+  setTitle(t.name);
+  var champ = Core.championId(t);
+  var html = '';
+  html += '<div class="card"><div class="row">' +
+    '<button class="btn small" id="tHome">← ホーム</button>' +
+    '<div><div style="font-weight:700;">' + esc(t.name) + '</div>' +
+    '<div class="muted">' + esc(fmtDate(t.date)) + ' ／ ' + esc(t.term) + ' ' + Core.totalEntrants(t) + ' ／ 状態：' + esc(Core.statusOf(t)) + '</div></div>' +
+    '<div class="spacer"></div>' +
+    '<button class="btn small" id="tSettings">⚙ 設定</button>' +
+    '<button class="btn primary small" id="tExport">🖼 画像を出力</button></div>' +
+    '<div class="muted" style="margin-top:8px;">対戦カードをタップするとポイントを入力できます。🎁の数字をタップするとボーナス個数を変更できます。</div></div>';
+  if(champ){
+    html += '<div class="champ">🏆 優勝：' + esc(entrantName(t, champ)) + '</div>';
+  }
+  /* ブラケット */
+  html += '<div class="bracket-wrap"><div class="bracket" id="bracket"><svg class="connectors" id="connectors"></svg>';
+  var M = t.round1Count / 2;
+  t.groups.forEach(function(group, gi){
+    html += '<div class="round-col"><h3>' + esc(Core.groupName(gi, t.groups.length)) + '</h3><div class="col-matches">';
+    if(gi === 1 && t.matches.some(function(m){ return m.id.indexOf('r2_') === 0; })){
+      /* 2回戦の列: シードがない山にはゴースト（通過表示）を置いて位置を揃える */
+      for(var i=0;i<M;i++){
+        var m2 = Core.matchById(t, 'r2_' + i);
+        if(m2){
+          html += '<div class="match" data-match="' + m2.id + '">' + teamRowHTML(t, m2, 0) + teamRowHTML(t, m2, 1) + '</div>';
+        }else{
+          html += '<div class="match ghost">シードなし<br>1回戦の勝者は<br>そのまま次のラウンドへ</div>';
+        }
+      }
+    }else{
+      group.forEach(function(mid){
+        var m = Core.matchById(t, mid);
+        var p = Core.participantsOf(t, m);
+        var dis = (p[0] && p[1]) ? '' : ' disabled';
+        html += '<div class="match' + dis + '" data-match="' + m.id + '">' + teamRowHTML(t, m, 0) + teamRowHTML(t, m, 1) + '</div>';
+      });
+    }
+    html += '</div></div>';
+  });
+  html += '</div></div>';
+  app.innerHTML = html;
+  document.getElementById('tHome').addEventListener('click', renderHome);
+  document.getElementById('tSettings').addEventListener('click', function(){ renderSettings(t.id); });
+  document.getElementById('tExport').addEventListener('click', function(){ openExport(t.id); });
+  app.querySelectorAll('[data-match]').forEach(function(card){
+    card.addEventListener('click', function(e){
+      if(e.target.closest('[data-bonus]')) return;
+      openScoreModal(t.id, card.getAttribute('data-match'));
+    });
+  });
+  app.querySelectorAll('[data-bonus]').forEach(function(chip){
+    chip.addEventListener('click', function(e){
+      e.stopPropagation();
+      openBonusModal(t.id, chip.getAttribute('data-bonus'));
+    });
+  });
+  requestAnimationFrame(drawConnectors);
+}
+function drawConnectors(){
+  var bracket = document.getElementById('bracket');
+  var svg = document.getElementById('connectors');
+  var t = findTournament(currentTournamentId);
+  if(!bracket || !svg || !t) return;
+  var W = bracket.scrollWidth, H = bracket.scrollHeight;
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  var base = bracket.getBoundingClientRect();
+  function centerOf(el, side){
+    var r = el.getBoundingClientRect();
+    return { x: (side === 'right' ? r.right : r.left) - base.left + bracket.scrollLeft - bracket.scrollLeft,
+             y: r.top - base.top + (r.height / 2) };
+  }
+  /* scrollLeft の影響を除くため、offset基準で再計算 */
+  function posOf(el, side){
+    var x = 0, y = 0, node = el;
+    while(node && node !== bracket){ x += node.offsetLeft; y += node.offsetTop; node = node.offsetParent; }
+    return { x: side === 'right' ? x + el.offsetWidth : x, y: y + el.offsetHeight / 2 };
+  }
+  var paths = '';
+  t.matches.forEach(function(m){
+    if(m.id === t.finalMatchId) return;
+    /* この試合の勝者を直接使う試合（下流）を探す */
+    var target = null;
+    t.matches.forEach(function(x){
+      if(x.aSrc.match === m.id || x.bSrc.match === m.id) target = x;
+    });
+    if(!target) return;
+    var srcEl = bracket.querySelector('[data-match="' + m.id + '"]');
+    var dstEl = bracket.querySelector('[data-match="' + target.id + '"]');
+    if(!srcEl || !dstEl) return;
+    var a = posOf(srcEl, 'right'), b = posOf(dstEl, 'left');
+    var midX = a.x + (b.x - a.x) / 2;
+    paths += '<path d="M ' + a.x + ' ' + a.y + ' L ' + midX + ' ' + a.y + ' L ' + midX + ' ' + b.y + ' L ' + b.x + ' ' + b.y + '"/>';
+  });
+  svg.innerHTML = paths;
+}
+
+/* ================= ポイント入力 ================= */
+function openScoreModal(tid, matchId){
+  var t = findTournament(tid);
+  var m = Core.matchById(t, matchId);
+  if(!t || !m) return;
+  var p = Core.participantsOf(t, m);
+  if(!p[0] || !p[1]){
+    openModal('<h2>まだ入力できません</h2><div class="muted">両方の対戦相手がそろってからポイントを入力できます。</div>' +
+      '<div class="actions"><button class="btn" onclick="closeModal()">閉じる</button></div>');
+    return;
+  }
+  var roundName = Core.groupName(m.group, t.groups.length);
+  var html = '<h2>' + esc(roundName) + '：ポイント入力</h2>' +
+    '<label class="field"><span>' + esc(entrantName(t, p[0])) + ' のポイント</span>' +
+    '<input type="number" id="scoreA" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="' + (m.scoreA === null ? '' : m.scoreA) + '"></label>' +
+    '<label class="field"><span>' + esc(entrantName(t, p[1])) + ' のポイント</span>' +
+    '<input type="number" id="scoreB" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="' + (m.scoreB === null ? '' : m.scoreB) + '"></label>' +
+    '<div class="error" id="scoreErr" style="display:none;"></div>' +
+    '<div class="muted">ポイントが高い方が勝者になります。</div>' +
+    '<div class="actions"><button class="btn" id="scoreCancel">キャンセル</button>' +
+    '<button class="btn primary" id="scoreOk">決定</button></div>';
+  openModal(html);
+  document.getElementById('scoreCancel').addEventListener('click', closeModal);
+  document.getElementById('scoreOk').addEventListener('click', function(){
+    var aVal = document.getElementById('scoreA').value;
+    var bVal = document.getElementById('scoreB').value;
+    var err = document.getElementById('scoreErr');
+    function showErr(msg){ err.style.display = 'block'; err.textContent = msg; }
+    if(aVal === '' || bVal === ''){ showErr('両方のポイントを入力してください。'); return; }
+    var a = Number(aVal), b = Number(bVal);
+    if(!isFinite(a) || !isFinite(b) || a < 0 || b < 0 || Math.floor(a) !== a || Math.floor(b) !== b){
+      showErr('ポイントは0以上の整数で入力してください。'); return;
+    }
+    if(a === b){ showErr('同点では勝者が決まりません。ポイントを確認してください。'); return; }
+    var changed = (m.scoreA !== a || m.scoreB !== b);
+    if(changed && Core.downstreamWithScores(t, matchId).length > 0){
+      if(!confirm('この対戦の結果を変更すると、先の対戦結果がリセットされますがよいですか？')){
+        return; /* 変更しない */
+      }
+    }
+    Core.applyScore(t, matchId, a, b);
+    saveData();
+    closeModal();
+    renderTournament(tid);
+  });
+}
+
+/* ================= ボーナス ================= */
+function openBonusModal(tid, entrantId){
+  var t = findTournament(tid);
+  if(!t) return;
+  function html(){
+    var n = t.bonus[entrantId] || 0;
+    return '<h2>ボーナス個数</h2>' +
+      '<div class="muted" style="text-align:center;">' + esc(entrantName(t, entrantId)) + '</div>' +
+      '<div class="bonus-count">🎁×<span id="bonusNum">' + n + '</span></div>' +
+      '<div class="bonus-btns"><button type="button" id="bonusMinus">−</button><button type="button" id="bonusPlus">＋</button></div>' +
+      '<div class="muted" style="text-align:center; margin-top:10px;">ボーナスは表示のみで、勝敗には影響しません。</div>' +
+      '<div class="actions"><button class="btn primary" id="bonusClose">閉じる</button></div>';
+  }
+  openModal(html());
+  function refresh(){
+    var el = document.getElementById('bonusNum');
+    if(el) el.textContent = t.bonus[entrantId] || 0;
+    renderTournament(tid); /* 背後の表も同期（モーダルは別要素なので残る） */
+  }
+  document.getElementById('bonusPlus').addEventListener('click', function(){
+    t.bonus[entrantId] = (t.bonus[entrantId] || 0) + 1; saveData(); refresh();
+  });
+  document.getElementById('bonusMinus').addEventListener('click', function(){
+    t.bonus[entrantId] = Math.max(0, (t.bonus[entrantId] || 0) - 1); saveData(); refresh();
+  });
+  document.getElementById('bonusClose').addEventListener('click', closeModal);
+}
+</script>
+<script>
+'use strict';
+/* ================= 大会ごとの設定 ================= */
+var settingsState = null;
+function renderSettings(tid){
+  var t = findTournament(tid);
+  if(!t){ renderHome(); return; }
+  currentTournamentId = tid;
+  setTitle('設定：' + t.name);
+  settingsState = {
+    term: t.term,
+    resolution: t.settings.resolution || 1920,
+    overlay: (typeof t.settings.overlay === 'number') ? t.settings.overlay : 0.55
+  };
+  var html = '<div class="card"><h2>大会の設定</h2>' +
+    '<label class="field"><span>表記（参加者／チーム）</span></label>' +
+    '<div class="seg" id="sTermSeg">' +
+      '<button type="button" data-term="参加者" class="' + (settingsState.term === '参加者' ? 'selected' : '') + '">参加者</button>' +
+      '<button type="button" data-term="チーム" class="' + (settingsState.term === 'チーム' ? 'selected' : '') + '">チーム</button></div></div>';
+  html += '<div class="card"><h2>出力画像の背景</h2>' +
+    '<div class="muted">背景画像は出力画像専用です。アップロードすると、横最大1920pxに縮小してJPEGで保存されます（容量対策）。</div>' +
+    (t.settings.bg ? '<img class="bg-preview" src="' + t.settings.bg + '" alt="背景画像プレビュー">' : '<div class="muted" style="margin-top:8px;">背景画像は未設定です（出力画像はダーク背景になります）。</div>') +
+    '<div class="row" style="margin-top:10px;"><label class="btn" style="display:inline-block;">背景画像をアップロード<input type="file" id="sBgFile" accept="image/*" style="display:none;"></label>' +
+    (t.settings.bg ? '<button class="btn danger small" id="sBgDelete">背景を削除</button>' : '') + '</div>' +
+    '<label class="field" style="margin-top:14px;"><span>背景の暗幕の濃さ：<span id="sOverlayVal">' + Math.round(settingsState.overlay * 100) + '%</span>（文字を読みやすくします）</span>' +
+    '<input type="range" id="sOverlay" min="0" max="90" step="5" value="' + Math.round(settingsState.overlay * 100) + '"></label></div>';
+  html += '<div class="card"><h2>出力解像度</h2><div class="seg" id="sResSeg">' +
+    '<button type="button" data-res="1920" class="' + (settingsState.resolution === 1920 ? 'selected' : '') + '">1920×1080（標準）</button>' +
+    '<button type="button" data-res="3840" class="' + (settingsState.resolution === 3840 ? 'selected' : '') + '">3840×2160（4K）</button></div>' +
+    '<div class="muted" style="margin-top:8px;">プロジェクター投影には標準（1920×1080）で十分です。拡大表示したい場合は4Kを選んでください。</div></div>';
+  html += '<div class="row"><button class="btn" id="sBack">← トーナメント表に戻る</button><div class="spacer"></div>' +
+    '<button class="btn primary" id="sSave">設定を保存</button></div>';
+  app.innerHTML = html;
+  app.querySelectorAll('#sTermSeg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      settingsState.term = b.getAttribute('data-term');
+      app.querySelectorAll('#sTermSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
+    });
+  });
+  app.querySelectorAll('#sResSeg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      settingsState.resolution = Number(b.getAttribute('data-res'));
+      app.querySelectorAll('#sResSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
+    });
+  });
+  var ov = document.getElementById('sOverlay');
+  ov.addEventListener('input', function(){
+    settingsState.overlay = Number(ov.value) / 100;
+    document.getElementById('sOverlayVal').textContent = ov.value + '%';
+  });
+  document.getElementById('sBgFile').addEventListener('change', function(e){
+    var file = e.target.files && e.target.files[0];
+    if(file) processBgImage(t.id, file);
+  });
+  var del = document.getElementById('sBgDelete');
+  if(del) del.addEventListener('click', function(){
+    if(confirm('背景画像を削除しますか？')){
+      t.settings.bg = null; saveData(); renderSettings(t.id);
+    }
+  });
+  document.getElementById('sBack').addEventListener('click', function(){ renderTournament(t.id); });
+  document.getElementById('sSave').addEventListener('click', function(){
+    t.term = settingsState.term;
+    t.settings.resolution = settingsState.resolution;
+    t.settings.overlay = settingsState.overlay;
+    saveData();
+    renderTournament(t.id);
+  });
+}
+function processBgImage(tid, file){
+  var t = findTournament(tid);
+  if(!t) return;
+  var url = URL.createObjectURL(file);
+  var img = new Image();
+  img.onload = function(){
+    var scale = Math.min(1, 1920 / img.naturalWidth);
+    var w = Math.round(img.naturalWidth * scale);
+    var h = Math.round(img.naturalHeight * scale);
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    cv.getContext('2d').drawImage(img, 0, 0, w, h);
+    URL.revokeObjectURL(url);
+    try{
+      t.settings.bg = cv.toDataURL('image/jpeg', 0.82);
+      saveData();
+    }catch(e){
+      alert('背景画像の保存に失敗しました。画像が大きすぎる可能性があります。');
+      return;
+    }
+    renderSettings(tid);
+  };
+  img.onerror = function(){ URL.revokeObjectURL(url); alert('画像を読み込めませんでした。'); };
+  img.src = url;
+}
+
+/* ================= 画像出力（16:9・両側型） ================= */
+var exportState = null;
+function truncateText(ctx, text, maxW){
+  if(ctx.measureText(text).width <= maxW) return text;
+  var s = text;
+  while(s.length > 1 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+  return s + '…';
+}
+function loadBgImage(t){
+  return new Promise(function(resolve){
+    if(!t.settings.bg){ resolve(null); return; }
+    var img = new Image();
+    img.onload = function(){ resolve(img); };
+    img.onerror = function(){ resolve(null); };
+    img.src = t.settings.bg;
+  });
+}
+async function openExport(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  var bgImg = await loadBgImage(t);
+  var canvas = buildExportCanvas(t, bgImg);
+  var dataURL = canvas.toDataURL('image/png');
+  exportState = { tid: tid, dataURL: dataURL, canvas: canvas };
+  setTitle('画像出力：' + t.name);
+  var html = '<div class="card"><h2>出力画像プレビュー（16:9）</h2>' +
+    '<img class="export-preview" src="' + dataURL + '" alt="トーナメント表の出力画像">' +
+    '<div class="muted" style="margin-top:10px;">保存のしかた：下の「共有」ボタンからは、写真への保存やAirDropが選べます。共有が使えない場合は、画像を長押しして「写真に追加」を選ぶとカメラロールに保存できます。そのあとAirDropでMacBookに送って投影してください。</div>' +
+    '<div class="row" style="margin-top:12px;">' +
+    '<button class="btn" id="eBack">← 表に戻る</button><div class="spacer"></div>' +
+    '<a class="btn" href="' + dataURL + '" download="tournament.png" style="text-decoration:none; display:inline-flex; align-items:center;">ダウンロード</a>' +
+    '<button class="btn primary" id="eShare">共有（保存・AirDrop）</button></div></div>';
+  app.innerHTML = html;
+  document.getElementById('eBack').addEventListener('click', function(){ renderTournament(tid); });
+  document.getElementById('eShare').addEventListener('click', async function(){
+    try{
+      var blob = await new Promise(function(res){ canvas.toBlob(res, 'image/png'); });
+      var file = new File([blob], 'tournament.png', {type:'image/png'});
+      if(navigator.canShare && navigator.canShare({files:[file]})){
+        await navigator.share({files:[file], title: t.name});
+        return;
+      }
+      if(navigator.share){
+        await navigator.share({title: t.name, text: t.name + ' トーナメント表'});
+        return;
+      }
+      alert('この端末では共有が使えません。画像を長押しして保存してください。');
+    }catch(e){ /* ユーザーが共有をキャンセルした場合などは何もしない */ }
+  });
+}
+function buildExportCanvas(t, bgImg){
+  var W = (t.settings.resolution === 3840) ? 3840 : 1920;
+  var H = (t.settings.resolution === 3840) ? 2160 : 1080;
+  var cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  var ctx = cv.getContext('2d');
+  var S = W / 1920;
+  ctx.scale(S, S);
+  var DW = 1920, DH = 1080;
+  /* 背景 */
+  ctx.fillStyle = '#101827'; ctx.fillRect(0, 0, DW, DH);
+  if(bgImg){
+    var scale = Math.max(DW / bgImg.naturalWidth, DH / bgImg.naturalHeight);
+    var bw = bgImg.naturalWidth * scale, bh = bgImg.naturalHeight * scale;
+    ctx.drawImage(bgImg, (DW - bw) / 2, (DH - bh) / 2, bw, bh);
+    ctx.fillStyle = 'rgba(0,0,0,' + (typeof t.settings.overlay === 'number' ? t.settings.overlay : 0.55) + ')';
+    ctx.fillRect(0, 0, DW, DH);
+  }
+  /* タイトル */
+  ctx.fillStyle = '#eef3fa'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '700 42px sans-serif';
+  ctx.fillText(truncateText(ctx, t.name, 1500), DW / 2, 52);
+  ctx.font = '22px sans-serif'; ctx.fillStyle = '#aab6c8';
+  ctx.fillText(fmtDate(t.date), DW / 2, 96);
+
+  var top = 168, bottom = 1020, areaH = bottom - top;
+  var M = t.round1Count / 2;
+  var pos = {}; /* matchId -> {x,y,w,h} yは中心 */
+  var nameFontSize = 19;
+
+  function drawBox(m, x, yCenter, w, h){
+    pos[m.id] = {x:x, y:yCenter, w:w, h:h};
+    ctx.fillStyle = 'rgba(27,38,56,0.92)';
+    ctx.strokeStyle = '#344258'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(x, yCenter - h / 2, w, h, 8); else ctx.rect(x, yCenter - h / 2, w, h);
+    ctx.fill(); ctx.stroke();
+    var p = Core.participantsOf(t, m);
+    var winner = Core.winnerOf(t, m);
+    var rowH = h / 2;
+    ctx.font = '600 ' + nameFontSize + 'px sans-serif';
+    for(var side = 0; side < 2; side++){
+      var pid = p[side];
+      var ry = yCenter - h / 2 + rowH * side;
+      if(winner && pid && winner === pid){
+        ctx.fillStyle = 'rgba(46,125,79,0.45)';
+        ctx.fillRect(x + 1, ry + 1, w - 2, rowH - 2);
+      }
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      if(!pid){
+        ctx.fillStyle = '#aab6c8'; ctx.font = '15px sans-serif';
+        ctx.fillText('対戦相手待ち', x + 10, ry + rowH / 2);
+        ctx.font = '600 ' + nameFontSize + 'px sans-serif';
+      }else{
+        var isSeedSlot = (m.id.indexOf('r2_') === 0 && entrantKind(t, pid) === 'seed');
+        ctx.fillStyle = (winner && pid !== winner) ? '#8b98ac' : '#eef3fa';
+        var label = entrantName(t, pid);
+        var reserve = 86 + (isSeedSlot ? 52 : 0);
+        ctx.fillText(truncateText(ctx, label, w - reserve), x + 10, ry + rowH / 2);
+        var tx = x + w - 78;
+        if(isSeedSlot){
+          ctx.fillStyle = '#ffb454'; ctx.font = '700 12px sans-serif';
+          ctx.fillText('シード', tx - 52, ry + rowH / 2);
+          ctx.font = '600 ' + nameFontSize + 'px sans-serif';
+        }
+        ctx.fillStyle = '#ffd34d'; ctx.font = '14px sans-serif';
+        ctx.fillText('🎁×' + (t.bonus[pid] || 0), tx, ry + rowH / 2);
+        var sc = side === 0 ? m.scoreA : m.scoreB;
+        if(sc !== null){
+          ctx.fillStyle = '#eef3fa'; ctx.font = '700 ' + (nameFontSize + 2) + 'px sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(String(sc), x + w - 8, ry + rowH / 2);
+          ctx.textAlign = 'left'; ctx.font = '600 ' + nameFontSize + 'px sans-serif';
+        }
+      }
+    }
+    if(m.scoreA !== null && m.scoreB !== null){
+      ctx.strokeStyle = 'rgba(52,66,88,0.9)';
+      ctx.beginPath(); ctx.moveTo(x, yCenter); ctx.lineTo(x + w, yCenter); ctx.stroke();
+    }
+  }
+  function drawConnector(fromId, toId, dir){
+    var a = pos[fromId], b = pos[toId];
+    if(!a || !b) return;
+    ctx.strokeStyle = 'rgba(114,167,255,0.8)'; ctx.lineWidth = 2.5;
+    var ax = dir > 0 ? a.x + a.w : a.x;
+    var bx = dir > 0 ? b.x : b.x + b.w;
+    var midX = ax + (bx - ax) / 2;
+    ctx.beginPath();
+    ctx.moveTo(ax, a.y); ctx.lineTo(midX, a.y); ctx.lineTo(midX, b.y); ctx.lineTo(bx, b.y);
+    ctx.stroke();
+  }
+  function consumerOf(mid){
+    var target = null;
+    t.matches.forEach(function(x){ if(x.aSrc.match === mid || x.bSrc.match === mid) target = x; });
+    return target;
+  }
+
+  var finalMatch = Core.matchById(t, t.finalMatchId);
+  var finalW = 268, finalH = 96;
+  var finalX = DW / 2 - finalW / 2, finalY = (top + bottom) / 2;
+
+  if(M === 1){
+    /* 最小構成: 決勝を中央に。シード戦が決勝の場合は1回戦を左に添える */
+    drawBox(finalMatch, finalX, finalY, finalW, finalH);
+    if(finalMatch.id.indexOf('r2_') === 0){
+      var r1m = Core.matchById(t, 'r1_0');
+      drawBox(r1m, 180, finalY, 250, 84);
+      drawConnector('r1_0', finalMatch.id, 1);
+    }
+  }else{
+    var half = M / 2;
+    var spacing = areaH / half;
+    var boxH = Math.max(36, Math.min(78, spacing - 10));
+    nameFontSize = boxH >= 56 ? 19 : 14;
+    /* 中心Yのメモ化 */
+    var centerMemo = {};
+    function centerOf(mid){
+      if(centerMemo[mid] != null) return centerMemo[mid];
+      var m = Core.matchById(t, mid);
+      var y;
+      if(mid.indexOf('r1_') === 0){
+        var idx = Number(mid.slice(3));
+        var base = idx < half ? 0 : half;
+        y = top + spacing * ((idx - base) + 0.5);
+      }else if(mid.indexOf('r2_') === 0){
+        y = centerOf('r1_' + mid.slice(3));
+      }else{
+        var pa = Core.srcParticipant ? null : null;
+        var aId = m.aSrc.match, bId = m.bSrc.match;
+        y = (centerOf(aId) + centerOf(bId)) / 2;
+      }
+      centerMemo[mid] = y;
+      return y;
+    }
+    var anySeed = t.matches.some(function(m){ return m.id.indexOf('r2_') === 0; });
+    [0, 1].forEach(function(sideSign){
+      var base = sideSign === 0 ? 0 : half;
+      var dir = sideSign === 0 ? 1 : -1;
+      /* このサイドの列を構成 */
+      var cols = [];
+      var r1ids = [];
+      for(var i = base; i < base + half; i++) r1ids.push('r1_' + i);
+      cols.push({name: Core.groupName(0, t.groups.length), ids: r1ids});
+      var seedIds = r1ids.map(function(rid){ return 'r2_' + rid.slice(3); })
+        .filter(function(rid){ return !!Core.matchById(t, rid); });
+      if(seedIds.length) cols.push({name: Core.groupName(1, t.groups.length), ids: seedIds});
+      /* xレベルのうち、このサイドに収まる試合 */
+      var level = 0;
+      while(true){
+        var span = Math.pow(2, level + 1);
+        var ids = [];
+        t.matches.forEach(function(m){
+          if(m.id.indexOf('x_' + level + '_') === 0){
+            var k = Number(m.id.split('_')[2]);
+            var start = k * span;
+            if(start >= base && start + span <= base + half) ids.push(m.id);
+          }
+        });
+        if(!ids.length) break;
+        var gIdx = (anySeed ? 2 : 1) + level;
+        cols.push({name: Core.groupName(gIdx, t.groups.length), ids: ids});
+        level++;
+      }
+      var areaX0 = sideSign === 0 ? 30 : DW / 2 + 150;
+      var areaX1 = sideSign === 0 ? DW / 2 - 150 : DW - 30;
+      var colW = (areaX1 - areaX0) / cols.length;
+      var boxW = Math.min(240, colW - 18);
+      cols.forEach(function(col, ci){
+        var cx = dir > 0 ? areaX0 + colW * (ci + 0.5) : areaX1 - colW * (ci + 0.5);
+        ctx.fillStyle = '#72a7ff'; ctx.font = '700 19px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(col.name, cx, top - 26);
+        col.ids.forEach(function(mid){
+          var m = Core.matchById(t, mid);
+          drawBox(m, cx - boxW / 2, centerOf(mid), boxW, boxH);
+        });
+      });
+      /* コネクタ: このサイドの全試合 → 消費先（サイド内 or 決勝） */
+      cols.forEach(function(col){
+        col.ids.forEach(function(mid){
+          var cons = consumerOf(mid);
+          if(!cons) return;
+          if(cons.id === finalMatch.id){
+            if(!pos[finalMatch.id]) drawBox(finalMatch, finalX, finalY, finalW, finalH);
+            drawConnector(mid, finalMatch.id, dir);
+          }else if(pos[cons.id]){
+            drawConnector(mid, cons.id, dir);
+          }
+        });
+      });
+    });
+    if(!pos[finalMatch.id]) drawBox(finalMatch, finalX, finalY, finalW, finalH);
+    ctx.fillStyle = '#72a7ff'; ctx.font = '700 20px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('決勝', DW / 2, finalY - finalH / 2 - 24);
+  }
+  /* 優勝者 */
+  var champ = Core.championId(t);
+  if(champ){
+    ctx.fillStyle = '#ffd34d'; ctx.font = '700 34px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('🏆 優勝：' + truncateText(ctx, entrantName(t, champ), 900), DW / 2, DH - 34);
+  }
+  return cv;
+}
+
+/* ================= 初期表示 ================= */
+renderHome();
 </script>
 </body>
 </html>
