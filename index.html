@@ -384,7 +384,98 @@ var Core = {
     var any = t.matches.some(function(m){ return m.scoreA !== null; });
     return any ? '進行中' : '未開始';
   },
-  totalEntrants: function(t){ return t.entrants.length; }
+  totalEntrants: function(t){ return t.entrants.length; },
+  /* ================= データの書き出し／読み込み =================
+     書き出しデータは {app, kind, version, exportedAt, tournament} の形。
+     読み込み時は形式識別フィールドと必須項目を検証し、正しいものだけを受け付ける */
+  EXPORT_APP: 'wotagei-tournament',
+  EXPORT_VERSION: 1,
+  buildExportData: function(t){
+    return {
+      app: Core.EXPORT_APP,
+      kind: 'tournament-export',
+      version: Core.EXPORT_VERSION,
+      exportedAt: new Date().toISOString(),
+      tournament: JSON.parse(JSON.stringify(t))
+    };
+  },
+  exportFileName: function(t){
+    var name = String((t && t.name) || '').replace(/[\u0000-\u001f\u007f\/\\?%*:|"<>]/g, '').replace(/\s+/g, ' ').trim();
+    if(name.length > 50) name = name.slice(0, 50).trim();
+    if(!name) name = 'tournament';
+    return 'wotagei-' + name + '.json';
+  },
+  validateExportData: function(data){
+    function ng(msg){ return {ok:false, error:msg}; }
+    if(!data || typeof data !== 'object' || Array.isArray(data)) return ng('このアプリの書き出しデータではないようです。');
+    if(data.app !== Core.EXPORT_APP) return ng('このアプリの書き出しデータではないようです。');
+    if(typeof data.version !== 'number' || data.version > Core.EXPORT_VERSION) return ng('対応していないバージョンのデータです。アプリを最新にしてからお試しください。');
+    var t = data.tournament;
+    if(!t || typeof t !== 'object' || Array.isArray(t)) return ng('大会データが含まれていません。');
+    if(typeof t.id !== 'string' || !t.id) return ng('大会データの形式が正しくありません。');
+    if(typeof t.name !== 'string' || !t.name.trim()) return ng('大会名が含まれていません。');
+    if(typeof t.date !== 'string') return ng('大会データの形式が正しくありません。');
+    if(typeof t.term !== 'string' || !t.term) return ng('大会データの形式が正しくありません。');
+    if(ROUND1_OPTIONS.indexOf(t.round1Count) < 0) return ng('大会データの形式が正しくありません。');
+    if(!Array.isArray(t.entrants) || t.entrants.length < 2) return ng('参加者データが含まれていません。');
+    var entrantIds = {};
+    for(var i=0;i<t.entrants.length;i++){
+      var e = t.entrants[i];
+      if(!e || typeof e.id !== 'string' || !e.id || typeof e.name !== 'string') return ng('参加者データの形式が正しくありません。');
+      if(e.kind !== 'round1' && e.kind !== 'seed') return ng('参加者データの形式が正しくありません。');
+      if(entrantIds[e.id]) return ng('参加者データの形式が正しくありません。');
+      entrantIds[e.id] = true;
+    }
+    if(!Array.isArray(t.matches) || t.matches.length < 1) return ng('対戦データが含まれていません。');
+    var matchIds = {};
+    t.matches.forEach(function(m){ if(m && typeof m.id === 'string') matchIds[m.id] = true; });
+    for(var j=0;j<t.matches.length;j++){
+      var m = t.matches[j];
+      if(!m || typeof m.id !== 'string' || !m.id) return ng('対戦データの形式が正しくありません。');
+      if(typeof m.group !== 'number' || typeof m.index !== 'number') return ng('対戦データの形式が正しくありません。');
+      var srcs = [m.aSrc, m.bSrc];
+      for(var k=0;k<2;k++){
+        var s = srcs[k];
+        if(!s || typeof s !== 'object') return ng('対戦データの形式が正しくありません。');
+        if(s.entrant != null && !entrantIds[s.entrant]) return ng('対戦データの形式が正しくありません。');
+        if(s.match != null && !matchIds[s.match]) return ng('対戦データの形式が正しくありません。');
+        if(s.entrant == null && s.match == null) return ng('対戦データの形式が正しくありません。');
+      }
+      if(!(m.scoreA === null || (typeof m.scoreA === 'number' && isFinite(m.scoreA)))) return ng('対戦データの形式が正しくありません。');
+      if(!(m.scoreB === null || (typeof m.scoreB === 'number' && isFinite(m.scoreB)))) return ng('対戦データの形式が正しくありません。');
+    }
+    if(!Array.isArray(t.groups) || t.groups.length < 1) return ng('対戦データの形式が正しくありません。');
+    for(var g=0;g<t.groups.length;g++){
+      if(!Array.isArray(t.groups[g])) return ng('対戦データの形式が正しくありません。');
+      for(var h=0;h<t.groups[g].length;h++){
+        if(!matchIds[t.groups[g][h]]) return ng('対戦データの形式が正しくありません。');
+      }
+    }
+    if(typeof t.finalMatchId !== 'string' || !matchIds[t.finalMatchId]) return ng('対戦データの形式が正しくありません。');
+    if(!t.bonus || typeof t.bonus !== 'object' || Array.isArray(t.bonus)) return ng('ボーナスデータの形式が正しくありません。');
+    if(!Array.isArray(t.bonusEvents)) return ng('ボーナスデータの形式が正しくありません。');
+    for(var b=0;b<t.bonusEvents.length;b++){
+      var ev = t.bonusEvents[b];
+      if(!ev || !entrantIds[ev.entrant] || typeof ev.delta !== 'number' || !matchIds[ev.anchor]) return ng('ボーナスデータの形式が正しくありません。');
+      if(ev.mode !== 'from' && ev.mode !== 'after') return ng('ボーナスデータの形式が正しくありません。');
+    }
+    if(!t.settings || typeof t.settings !== 'object' || Array.isArray(t.settings)) return ng('設定データが含まれていません。');
+    if(!(t.settings.bg === null || t.settings.bg === undefined || typeof t.settings.bg === 'string')) return ng('設定データの形式が正しくありません。');
+    return {ok:true, tournament: JSON.parse(JSON.stringify(t))};
+  },
+  /* 書き出しファイルのテキストを検証して大会データを取り出す */
+  parseImport: function(text){
+    var data;
+    try{ data = JSON.parse(String(text == null ? '' : text)); }
+    catch(e){ return {ok:false, error:'ファイルの内容を読み取れませんでした（JSON形式ではありません）。'}; }
+    return Core.validateExportData(data);
+  },
+  /* 読み込んだ大会を、既存と重ならない新しいIDのコピーにする（内部の出場者・試合IDは大会内で完結するためそのまま） */
+  cloneForImport: function(t, newId){
+    var copy = JSON.parse(JSON.stringify(t));
+    copy.id = newId;
+    return copy;
+  }
 };
 if(typeof globalThis !== 'undefined') globalThis.WotageiCore = Core;
 </script>
@@ -521,7 +612,7 @@ function onInstallClick(){
 }
 
 /* ================= ホーム ================= */
-function renderHome(){
+function renderHome(feedback){
   setTitle('ヲタ芸トーナメント管理');
   saveViewState('home');
   /* すでにホーム画面から起動している場合は追加ボタンを出さない。
@@ -530,8 +621,13 @@ function renderHome(){
     '<div class="install-wrap"><button class="btn install-btn" id="btnInstall" type="button">' +
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M12 7v6"></path><path d="M9.3 10.6 12 13.3l2.7-2.7"></path></svg>' +
     'ホーム画面に追加</button></div>';
-  var html = installBtn + '<div class="card"><div class="row"><div><h2>大会一覧</h2>' +
+  var feedbackHtml = '';
+  if(feedback && feedback.error) feedbackHtml = '<div class="error">' + esc(feedback.error) + '</div>';
+  else if(feedback && feedback.notice) feedbackHtml = '<div class="notice">' + esc(feedback.notice) + '</div>';
+  var html = installBtn + feedbackHtml + '<div class="card"><div class="row"><div><h2>大会一覧</h2>' +
     '<div class="muted">保存済みの大会は ' + DB.tournaments.length + ' 件です。</div></div><div class="spacer"></div>' +
+    '<button class="btn" id="btnImport">データを読み込む</button>' +
+    '<input type="file" id="importFile" accept=".json,application/json" style="display:none;">' +
     '<button class="btn primary" id="btnNew">＋ 新規大会を作成</button></div></div>';
   if(DB.tournaments.length === 0){
     html += '<div class="card"><div class="muted">まだ大会がありません。「新規大会を作成」から始めてください。</div></div>';
@@ -546,6 +642,14 @@ function renderHome(){
   });
   app.innerHTML = html;
   document.getElementById('btnNew').addEventListener('click', function(){ startCreate(); });
+  document.getElementById('btnImport').addEventListener('click', function(){
+    document.getElementById('importFile').click();
+  });
+  document.getElementById('importFile').addEventListener('change', function(e){
+    var file = e.target.files && e.target.files[0];
+    e.target.value = ''; /* 同じファイルを続けて選んでも change が発火するようにする */
+    if(file) importTournamentFile(file);
+  });
   var btnInstallEl = document.getElementById('btnInstall');
   if(btnInstallEl) btnInstallEl.addEventListener('click', onInstallClick);
   app.querySelectorAll('[data-open]').forEach(function(b){
@@ -563,6 +667,28 @@ function renderHome(){
       }
     });
   });
+}
+
+/* ================= データの読み込み（インポート） =================
+   書き出したJSONファイルを読み込み、既存の大会を上書きせず
+   新しいIDのコピーとして大会一覧に追加する */
+function importTournamentFile(file){
+  var reader = new FileReader();
+  reader.onload = function(){
+    var res = Core.parseImport(String(reader.result == null ? '' : reader.result));
+    if(!res.ok){
+      renderHome({error: '読み込みに失敗しました。' + res.error});
+      return;
+    }
+    var copy = Core.cloneForImport(res.tournament, uid());
+    DB.tournaments.push(copy);
+    saveData();
+    renderHome({notice: '大会「' + copy.name + '」を読み込みました。'});
+  };
+  reader.onerror = function(){
+    renderHome({error: '読み込みに失敗しました。ファイルが読み取れませんでした。'});
+  };
+  reader.readAsText(file);
 }
 
 /* ================= 大会作成 ================= */
@@ -1033,6 +1159,9 @@ function renderSettings(tid){
     '<button type="button" data-res="1920" class="' + (settingsState.resolution === 1920 ? 'selected' : '') + '">1920×1080（標準）</button>' +
     '<button type="button" data-res="3840" class="' + (settingsState.resolution === 3840 ? 'selected' : '') + '">3840×2160（4K）</button></div>' +
     '<div class="muted" style="margin-top:8px;">プロジェクター投影には標準（1920×1080）で十分です。拡大表示したい場合は4Kを選んでください。</div></div>';
+  html += '<div class="card"><h2>データの受け渡し</h2>' +
+    '<div class="muted">この大会の全データ（チーム・ポイント・ボーナス・設定・背景画像）をJSONファイルに書き出せます。書き出したファイルは、ホーム画面の「データを読み込む」から、別の端末や他の人のアプリに読み込めます。読み込んだ側では、既存の大会を上書きせず新しい大会として追加されます。</div>' +
+    '<div class="row" style="margin-top:10px;"><button class="btn" id="sExport">データを書き出す</button></div></div>';
   html += '<div class="row"><button class="btn" id="sBack">← トーナメント表に戻る</button><div class="spacer"></div>' +
     '<button class="btn primary" id="sSave">設定を保存</button></div>';
   app.innerHTML = html;
@@ -1063,6 +1192,7 @@ function renderSettings(tid){
       t.settings.bg = null; saveData(); renderSettings(t.id);
     }
   });
+  document.getElementById('sExport').addEventListener('click', function(){ exportTournamentData(t.id); });
   document.getElementById('sBack').addEventListener('click', function(){ renderTournament(t.id); });
   document.getElementById('sSave').addEventListener('click', function(){
     t.term = settingsState.term;
@@ -1072,6 +1202,43 @@ function renderSettings(tid){
     renderTournament(t.id);
   });
 }
+/* ================= データの書き出し（エクスポート） =================
+   大会の全データ（背景画像を含む）をJSONファイルとして他の人・端末に渡せるようにする。
+   ファイル共有シートが使える環境（iPhone等）ではそちらを優先し、
+   使えない場合は通常のダウンロードにフォールバックする（画像出力の保存方式と同じ考え方） */
+function exportTournamentData(tid){
+  var t = findTournament(tid);
+  if(!t) return;
+  var text = JSON.stringify(Core.buildExportData(t), null, 2);
+  var fileName = Core.exportFileName(t);
+  var blob = new Blob([text], {type:'application/json'});
+  function downloadFallback(){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ if(URL.revokeObjectURL) URL.revokeObjectURL(url); }, 1000);
+  }
+  var file = null;
+  try{ file = new File([blob], fileName, {type:'application/json'}); }catch(e){ file = null; }
+  if(file && navigator.canShare && navigator.canShare({files:[file]})){
+    try{
+      var p = navigator.share({files:[file], title: fileName});
+      if(p && typeof p.catch === 'function'){
+        p.catch(function(err){
+          /* ユーザーが共有をキャンセルした場合は何もしない。それ以外の失敗時はダウンロードで渡す */
+          if(!err || err.name !== 'AbortError') downloadFallback();
+        });
+      }
+      return;
+    }catch(e){ /* 共有が使えなければダウンロードへ */ }
+  }
+  downloadFallback();
+}
+
 function processBgImage(tid, file){
   var t = findTournament(tid);
   if(!t) return;
