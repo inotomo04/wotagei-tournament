@@ -18,6 +18,29 @@ try{ if(typeof history !== 'undefined' && 'scrollRestoration' in history){ histo
   --radius:12px;
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+/* ダブルタップズームの全体無効化＋長押しでの文字選択・コールアウト抑止。
+   - touch-action:manipulation はダブルタップズームだけを無効化し、ピンチズームは妨げない。
+     html/bodyと全要素に適用する（入力欄 input/textarea/select は対象外）。
+     トーナメント表の .bracket-wrap は独自の touch-action:pan-x pan-y を持ち、
+     クラスセレクタの方がこの全体指定より特異度が高いため従来通り維持される。
+     子要素の manipulation と pan-x pan-y の共通部分は pan-x pan-y になるので、
+     JS（touch/gestureイベント）によるピンチズーム処理にも影響しない。
+   - -webkit-touch-callout / user-select の抑止も入力欄以外に適用する。
+     ただし出力画像（.export-preview）だけは「長押しで保存」の導線を残すため、
+     コールアウトを既定に戻す（クラス指定の方が全体指定より優先される）。 */
+html,body{touch-action:manipulation;}
+*:not(input):not(textarea):not(select){
+  touch-action:manipulation;
+  -webkit-touch-callout:none;
+  -webkit-user-select:none;
+  user-select:none;
+}
+input,textarea,select{
+  -webkit-touch-callout:default;
+  -webkit-user-select:text;
+  user-select:text;
+}
+.export-preview{-webkit-touch-callout:default;}
 /* 引っ張って更新（プルリフレッシュ）時のオーバースクロール領域を出さない。
    万一バウンス領域が見えても色の段差が出ないよう、htmlにもアプリ背景と同色を指定する */
 html{background:#101827; overscroll-behavior:none;}
