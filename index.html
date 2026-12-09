@@ -41,6 +41,7 @@ header h1{font-size:17px; margin:0; flex:1; white-space:nowrap; overflow:hidden;
 .reload-btn svg{width:20px; height:20px; display:block;}
 .reload-btn:active{background:var(--line);}
 .install-btn svg{width:16px; height:16px; vertical-align:-3px; margin-right:6px;}
+.install-wrap{margin-bottom:12px;}
 .install-steps{margin:0; padding-left:20px; line-height:1.9; font-size:14px;}
 main{max-width:1100px; margin:0 auto; padding:16px 12px 48px;}
 footer{color:var(--muted); font-size:12px; text-align:center; padding:20px 12px 36px;}
@@ -401,6 +402,32 @@ function loadData(){
 }
 function saveData(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(DB)); }
 var DB = loadData();
+
+/* ================= 表示状態の保存（再読み込み時の画面復元用） ================= */
+/* データ保存キーとは別に、現在表示中の画面だけを保存する。
+   更新ボタンやブラウザの再読み込みで、開いていた大会の画面のまま復帰できるようにするため */
+var VIEW_KEY = 'wotagei_tournament_view_v1';
+function saveViewState(view, tid){
+  try{
+    if(view === 'home' || !tid){
+      localStorage.setItem(VIEW_KEY, JSON.stringify({view:'home'}));
+    }else{
+      localStorage.setItem(VIEW_KEY, JSON.stringify({view:view, tid:tid}));
+    }
+  }catch(e){}
+}
+function loadViewState(){
+  try{
+    var raw = localStorage.getItem(VIEW_KEY);
+    if(!raw) return null;
+    var v = JSON.parse(raw);
+    if(!v || typeof v.view !== 'string') return null;
+    return v;
+  }catch(e){ return null; }
+}
+function clearViewState(){
+  try{ localStorage.removeItem(VIEW_KEY); }catch(e){}
+}
 function findTournament(id){
   for(var i=0;i<DB.tournaments.length;i++) if(DB.tournaments[i].id === id) return DB.tournaments[i];
   return null;
@@ -496,14 +523,16 @@ function onInstallClick(){
 /* ================= ホーム ================= */
 function renderHome(){
   setTitle('ヲタ芸トーナメント管理');
-  /* すでにホーム画面から起動している場合は追加ボタンを出さない */
+  saveViewState('home');
+  /* すでにホーム画面から起動している場合は追加ボタンを出さない。
+     ボタンは大会一覧のカードの外（カードより上）に独立して置く */
   var installBtn = isStandalone() ? '' :
-    '<button class="btn install-btn" id="btnInstall" type="button">' +
+    '<div class="install-wrap"><button class="btn install-btn" id="btnInstall" type="button">' +
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"></rect><path d="M12 7v6"></path><path d="M9.3 10.6 12 13.3l2.7-2.7"></path></svg>' +
-    'ホーム画面に追加</button>';
-  var html = '<div class="card"><div class="row"><div><h2>大会一覧</h2>' +
+    'ホーム画面に追加</button></div>';
+  var html = installBtn + '<div class="card"><div class="row"><div><h2>大会一覧</h2>' +
     '<div class="muted">保存済みの大会は ' + DB.tournaments.length + ' 件です。</div></div><div class="spacer"></div>' +
-    '<button class="btn primary" id="btnNew">＋ 新規大会を作成</button>' + installBtn + '</div></div>';
+    '<button class="btn primary" id="btnNew">＋ 新規大会を作成</button></div></div>';
   if(DB.tournaments.length === 0){
     html += '<div class="card"><div class="muted">まだ大会がありません。「新規大会を作成」から始めてください。</div></div>';
   }
@@ -527,6 +556,9 @@ function renderHome(){
       var t = findTournament(b.getAttribute('data-del'));
       if(t && confirm('大会「' + t.name + '」を削除しますか？この操作は元に戻せません。')){
         DB.tournaments = DB.tournaments.filter(function(x){ return x.id !== t.id; });
+        /* 削除した大会を表示状態が指していたら残さない（次回読み込みでホームに戻る） */
+        var vsDel = loadViewState();
+        if(vsDel && vsDel.tid === t.id) clearViewState();
         saveData(); renderHome();
       }
     });
@@ -565,6 +597,7 @@ function captureCreateInputs(){
 }
 function renderCreate(errMsg){
   setTitle('新規大会を作成');
+  saveViewState('home'); /* 作成画面は作りかけの入力を保存しないため、再読み込み時はホームから */
   var cs = createState;
   var M = cs.round1Count / 2;
   var html = '';
@@ -691,6 +724,7 @@ function teamRowHTML(t, match, side){
 function renderTournament(tid){
   var t = findTournament(tid);
   if(!t){ renderHome(); return; }
+  saveViewState('tournament', tid);
   if(currentTournamentId !== tid) currentZoom = 1; /* 大会を切り替えたらズームをリセット */
   currentTournamentId = tid;
   setTitle(t.name);
@@ -975,6 +1009,7 @@ var settingsState = null;
 function renderSettings(tid){
   var t = findTournament(tid);
   if(!t){ renderHome(); return; }
+  saveViewState('settings', tid);
   currentTournamentId = tid;
   setTitle('設定：' + t.name);
   settingsState = {
@@ -1102,6 +1137,7 @@ async function openExport(tid){
 function renderExportPreview(){
   var t = findTournament(exportState.tid);
   if(!t) return;
+  saveViewState('export', t.id);
   var L = ensureLayout(t);
   var canvas = buildExportCanvas(t, exportState.bgImg);
   exportState.canvas = canvas;
@@ -1434,7 +1470,19 @@ function buildExportCanvas(t, bgImg){
 }
 
 /* ================= 初期表示 ================= */
-renderHome();
+/* 前回表示していた大会の画面が保存されていれば、その大会の画面から再開する
+   （更新ボタンやブラウザの再読み込みでも、開いていた大会のまま復帰できるように）。
+   対象の大会が削除されている・状態が無い・壊れている場合は、従来通りホーム画面を表示する */
+(function(){
+  var vs = loadViewState();
+  var restored = false;
+  if(vs && vs.tid && findTournament(vs.tid)){
+    if(vs.view === 'tournament'){ renderTournament(vs.tid); restored = true; }
+    else if(vs.view === 'settings'){ renderSettings(vs.tid); restored = true; }
+    else if(vs.view === 'export'){ openExport(vs.tid); restored = true; }
+  }
+  if(!restored) renderHome();
+})();
 /* 初期表示は必ず先頭から（アプリ内操作のスクロール保持とは別に、読み込み時だけ先頭へ戻す） */
 try{ window.scrollTo(0, 0); }catch(e){}
 if(window.requestAnimationFrame){
