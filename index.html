@@ -40,6 +40,13 @@ header h1{font-size:17px; margin:0; flex:1; white-space:nowrap; overflow:hidden;
 }
 .reload-btn svg{width:20px; height:20px; display:block;}
 .reload-btn:active{background:var(--line);}
+.home-btn{
+  flex:0 0 auto; width:38px; height:38px; border-radius:50%;
+  background:var(--panel2); color:var(--text); border:1px solid var(--line);
+  display:flex; align-items:center; justify-content:center; padding:0;
+}
+.home-btn svg{width:20px; height:20px; display:block;}
+.home-btn:active{background:var(--line);}
 .install-btn svg{width:16px; height:16px; vertical-align:-3px; margin-right:6px;}
 .install-wrap{margin-bottom:12px;}
 .install-steps{margin:0; padding-left:20px; line-height:1.9; font-size:14px;}
@@ -172,7 +179,7 @@ input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 </style>
 </head>
 <body>
-<header><h1 id="headerTitle">ヲタ芸トーナメント管理</h1><button id="btnReload" class="reload-btn" type="button" aria-label="画面を更新"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></button></header>
+<header><button id="btnHome" class="home-btn" type="button" aria-label="ホームに戻る"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></button><h1 id="headerTitle">ヲタ芸トーナメント管理</h1><button id="btnReload" class="reload-btn" type="button" aria-label="画面を更新"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></button></header>
 <main id="app"></main>
 <div id="modalRoot"></div>
 <footer>データはこのブラウザに保存されます（localStorage）。</footer>
@@ -594,6 +601,15 @@ function fmtDate(iso){
 var app = document.getElementById('app');
 var headerTitle = document.getElementById('headerTitle');
 document.getElementById('btnReload').addEventListener('click', function(){ location.reload(); });
+document.getElementById('btnHome').addEventListener('click', function(){
+  /* クラウド大会の編集中に保存待ち（デバウンス中）の変更があれば、
+     ホームへ戻る前にクラウドへの保存を即座に実行してから遷移する */
+  if(typeof cloudSession !== 'undefined' && cloudSession && cloudSession.mode === 'edit' &&
+     (cloudSession.dirty || cloudSession.saveTimer) && typeof doCloudSave === 'function'){
+    doCloudSave();
+  }
+  renderHome();
+});
 var modalRoot = document.getElementById('modalRoot');
 function setTitle(s){ headerTitle.textContent = s; }
 function closeModal(){ modalRoot.innerHTML = ''; }
@@ -2159,16 +2175,18 @@ function openCloudImportConfirm(){
   if(!cloudSession) return;
   var t = cloudSession.tournament;
   openModal('<h2>この大会を取り込みますか？<button type="button" class="help-btn" id="cloudImportHelp" aria-label="取り込みについての説明">？</button></h2>' +
-    '<div class="muted">「' + esc(t.name) + '」を、この端末の大会一覧にコピーとして保存します。</div>' +
+    '<div class="muted">「' + esc(t.name) + '」を、この端末の大会一覧に保存します。取り込んだ大会は元のクラウド大会と連携します（この端末での編集だけではクラウドは変わりません）。</div>' +
     '<div class="actions"><button class="btn" id="cloudImportCancel">キャンセル</button>' +
     '<button class="btn primary" id="cloudImportOk">取り込む</button></div>');
   document.getElementById('cloudImportCancel').addEventListener('click', closeModal);
   document.getElementById('cloudImportHelp').addEventListener('click', openCloudImportHelp);
   document.getElementById('cloudImportOk').addEventListener('click', function(){
     var copy = Core.cloneForImport(cloudSession.tournament, uid());
-    /* 取り込んだコピーはクラウドと切り離す（連携情報は引き継がない） */
-    delete copy.cloudId;
-    delete copy.cloudLinkedAt;
+    /* 取り込んだ大会は元のクラウド大会と連携させる（cloudIdを引き継ぐ）。
+       この端末での編集だけではクラウドは変わらず、「クラウドデータの更新」を
+       押したときに同じクラウド行へPATCHで反映される */
+    copy.cloudId = cloudSession.cloudId;
+    copy.cloudLinkedAt = new Date().toISOString();
     DB.tournaments.push(copy);
     saveData();
     closeModal();
@@ -2178,9 +2196,10 @@ function openCloudImportConfirm(){
 function openCloudImportHelp(){
   openModal('<h2>取り込みについて</h2>' +
     '<div class="muted">' +
-    '<p><strong>このボタンで出来ること</strong><br>クラウドに保存されているこの大会を、この端末の大会一覧に「コピー」として保存します。</p>' +
+    '<p><strong>このボタンで出来ること</strong><br>クラウドに保存されているこの大会を、この端末の大会一覧に保存します。取り込んだ大会は、元のクラウド大会と連携した状態になります。</p>' +
     '<p><strong>取り込んだデータの確認方法</strong><br>取り込むとホーム画面の大会一覧に追加されます。通常の大会と同じように開いて、トーナメント表や結果を確認できます。</p>' +
-    '<p><strong>利点</strong><br>コピーはクラウドと切り離されているので、自由に編集してもクラウドの原本は変わりません。後からでも画像出力や再編集ができます。</p></div>' +
+    '<p><strong>利点</strong><br>この端末で自由に編集でき、後からでも画像出力や再編集ができます。編集した内容は「クラウドデータの更新」を押すとクラウドへ反映でき、他の運営と共有できます。</p>' +
+    '<p><strong>注意点</strong><br>この端末での編集だけではクラウドは変わりません。「クラウドデータの更新」を押したときだけ、クラウド側がこの内容で更新され、他の運営の画面にも反映されます。</p></div>' +
     '<div class="actions"><button class="btn" id="cloudImportHelpBack">戻る</button></div>');
   document.getElementById('cloudImportHelpBack').addEventListener('click', openCloudImportConfirm);
 }
