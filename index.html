@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>ヲタ芸トーナメント管理</title>
+<script>
+/* スクロール位置の復元は初回描画より前に無効化する（再読み込み時にブラウザが復元した
+   スクロール位置のまま描画し、先頭カードがstickyヘッダーの下に潜るのを防ぐ）。
+   テスト環境（Node vm / jsdom）では history が無い場合があるためガードする */
+try{ if(typeof history !== 'undefined' && 'scrollRestoration' in history){ history.scrollRestoration = 'manual'; } }catch(e){}
+</script>
 <style>
 :root{
   --bg:#101827; --panel:#1b2638; --panel2:#232f47; --line:#344258;
@@ -12,7 +18,10 @@
   --radius:12px;
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-html,body{margin:0; padding:0;}
+/* 引っ張って更新（プルリフレッシュ）時のオーバースクロール領域を出さない。
+   万一バウンス領域が見えても色の段差が出ないよう、htmlにもアプリ背景と同色を指定する */
+html{background:#101827; overscroll-behavior:none;}
+html,body{margin:0; padding:0; overscroll-behavior-y:none; overscroll-behavior:none;}
 body{
   background:var(--bg); color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
