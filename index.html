@@ -3462,7 +3462,8 @@ function addBgTemplate(file){
     bgTemplateFetch('', {
       method: 'POST',
       headers: {'Prefer': 'return=representation'},
-      body: {name: name || null, image: dataUrl, updated_at: new Date().toISOString()}
+      /* name は NOT NULL 制約があるため、名前なしの場合は null ではなく空文字列を送る */
+      body: {name: name || '', image: dataUrl, updated_at: new Date().toISOString()}
     }).then(function(){
       if(!document.getElementById('tplList')) return; /* 追加中にモーダルを閉じていたら何もしない */
       if(nameEl) nameEl.value = '';
