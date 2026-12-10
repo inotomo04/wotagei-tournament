@@ -204,10 +204,28 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
   font-size:calc(12px * var(--bz,1)); background:var(--bg); border:1px solid var(--line); color:var(--gold);
   border-radius:999px; padding:calc(4px * var(--bz,1)) calc(8px * var(--bz,1)); white-space:nowrap; min-height:calc(30px * var(--bz,1));
 }
+/* ポイント入力ボタン: 対戦カード下部の全幅ボタン。
+   チーム名（名前変更）と🎁（ボーナス）がカードの横幅をほぼ占めるため、
+   カード余白タップだけでは判定がシビアだった。専用の広いタップ領域を下部に置く。
+   高さ・文字は縮小表示（--bz最小0.5）でも押し間違えにくいよう下限を固定し、
+   チーム名行には一切食い込まない（名前表示の幅は従来通り） */
+.match .score-btn{
+  display:block; width:100%; border:none;
+  background:rgba(114,167,255,.18); color:var(--accent); font-weight:700;
+  min-height:max(38px, calc(42px * var(--bz,1)));
+  font-size:max(12px, calc(13px * var(--bz,1)));
+  padding:calc(6px * var(--bz,1)) calc(8px * var(--bz,1));
+}
+.match .score-btn:active{background:rgba(114,167,255,.35);}
+/* 入力済みの対戦は修正用として控えめな見た目にする（タップ領域の大きさは同じ） */
+.match .score-btn.scored{background:transparent; color:var(--muted); font-weight:400;}
+.match .score-btn.scored:active{background:rgba(114,167,255,.18);}
 .match.ghost{
   background:transparent; border:1px dashed var(--line); color:var(--muted);
   display:flex; align-items:center; justify-content:center; text-align:center;
-  font-size:calc(12px * var(--bz,1)); padding:calc(12px * var(--bz,1)); cursor:default; line-height:1.5; min-height:calc(88px * var(--bz,1));
+  font-size:calc(12px * var(--bz,1)); padding:calc(12px * var(--bz,1)); cursor:default; line-height:1.5;
+  /* ポイント入力ボタン付きの対戦カードと高さを揃える（2回戦の列で並ぶため） */
+  min-height:calc(calc(88px * var(--bz,1)) + max(38px, calc(42px * var(--bz,1))));
 }
 /* モーダル */
 .modal-overlay{
@@ -1566,6 +1584,19 @@ function teamRowHTML(t, match, side){
   }
   return html + '</div>';
 }
+/* ポイント入力ボタン（対戦カード下部の全幅ボタン）。
+   両方の対戦相手がそろっている対戦にだけ出す（勝ち上がり待ちの対戦は従来通り
+   カードタップで「まだ入力できません」の案内。入力可否のルールは変更しない）。
+   クラウド大会の閲覧モードではボタン自体を出さない。
+   未入力チーム同士でも対戦相手は確定しているためボタンが出る（従来通り入力可能） */
+function scoreBtnHTML(t, match, cloudViewOnly){
+  if(cloudViewOnly) return '';
+  var p = Core.participantsOf(t, match);
+  if(!p[0] || !p[1]) return '';
+  var scored = match.scoreA !== null;
+  return '<button type="button" class="score-btn' + (scored ? ' scored' : '') + '" data-score-btn="' + match.id + '">' +
+    (scored ? 'ポイント修正' : '＋ ポイント入力') + '</button>';
+}
 function renderTournament(tid){
   var t = findTournament(tid);
   if(!t){ renderHome(); return; }
@@ -1585,7 +1616,7 @@ function renderTournament(tid){
     '<div class="spacer"></div>' +
     (cloudViewOnly ? '' : '<button class="btn small" id="tSettings">⚙ 設定</button>') +
     '<button class="btn primary small" id="tExport">🖼 画像を出力</button></div>' +
-    '<div class="muted" style="margin-top:8px;">' + (cloudViewOnly ? '閲覧モードです。ポイントやボーナスを変更するには、上の「編集する」を押してください。' : '対戦カードをタップするとポイントを入力できます。🎁の数字をタップするとボーナス個数を変更できます。' + esc(t.term) + '名をタップすると名前を変更できます。') + '</div></div>';
+    '<div class="muted" style="margin-top:8px;">' + (cloudViewOnly ? '閲覧モードです。ポイントやボーナスを変更するには、上の「編集する」を押してください。' : '各対戦の下の「ポイント入力」ボタンをタップするとポイントを入力できます。🎁の数字をタップするとボーナス個数を変更できます。' + esc(t.term) + '名をタップすると名前を変更できます。') + '</div></div>';
   if(cloud){
     html += '<div id="cloudBannerWrap">' + cloudBannerHTML(cloud) + '</div>';
   }
@@ -1608,7 +1639,7 @@ function renderTournament(tid){
       for(var i=0;i<M;i++){
         var m2 = Core.matchById(t, 'r2_' + i);
         if(m2){
-          html += '<div class="match" data-match="' + m2.id + '">' + teamRowHTML(t, m2, 0) + teamRowHTML(t, m2, 1) + '</div>';
+          html += '<div class="match" data-match="' + m2.id + '">' + teamRowHTML(t, m2, 0) + teamRowHTML(t, m2, 1) + scoreBtnHTML(t, m2, cloudViewOnly) + '</div>';
         }else{
           html += '<div class="match ghost">シードなし<br>1回戦の勝者は<br>そのまま次のラウンドへ</div>';
         }
@@ -1618,7 +1649,7 @@ function renderTournament(tid){
         var m = Core.matchById(t, mid);
         var p = Core.participantsOf(t, m);
         var dis = (p[0] && p[1]) ? '' : ' disabled';
-        html += '<div class="match' + dis + '" data-match="' + m.id + '">' + teamRowHTML(t, m, 0) + teamRowHTML(t, m, 1) + '</div>';
+        html += '<div class="match' + dis + '" data-match="' + m.id + '">' + teamRowHTML(t, m, 0) + teamRowHTML(t, m, 1) + scoreBtnHTML(t, m, cloudViewOnly) + '</div>';
       });
     }
     html += '</div></div>';
@@ -1637,7 +1668,15 @@ function renderTournament(tid){
       card.addEventListener('click', function(e){
         if(e.target.closest('[data-bonus]')) return;
         if(e.target.closest('[data-rename]')) return;
+        if(e.target.closest('[data-score-btn]')) return; /* ボタン側のハンドラで開く（二重に開かない） */
         openScoreModal(t.id, card.getAttribute('data-match'));
+      });
+    });
+    /* ポイント入力ボタン（カード下部の全幅ボタン）でポイント入力モーダルを開く */
+    app.querySelectorAll('[data-score-btn]').forEach(function(btn){
+      btn.addEventListener('click', function(e){
+        e.stopPropagation();
+        openScoreModal(t.id, btn.getAttribute('data-score-btn'));
       });
     });
     app.querySelectorAll('[data-bonus]').forEach(function(chip){
