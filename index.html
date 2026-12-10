@@ -179,6 +179,8 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
 .match .team-row:last-child{border-bottom:none;}
 .match .team-row .tname{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .match .team-row .tname[data-rename]{cursor:pointer;}
+/* 未入力のチーム: 名前の代わりに黄色い文字で「未入力」と表示する */
+.match .team-row .tname.unnamed{color:var(--gold); font-weight:700;}
 .match .team-row.winner{background:rgba(46,125,79,.35); font-weight:700;}
 .match .team-row.loser{color:var(--muted);}
 .match .team-row .score{font-weight:700; font-size:calc(15px * var(--bz,1)); min-width:calc(22px * var(--bz,1)); text-align:right;}
@@ -809,6 +811,17 @@ function entrantName(t, entrantId){
   for(var i=0;i<t.entrants.length;i++) if(t.entrants[i].id === entrantId) return t.entrants[i].name;
   return null;
 }
+/* 名前が未入力（空・空白のみ）かどうか。仮作成した大会ではチーム名が空のまま保存され、
+   その出場者は「未入力のチーム」として扱う */
+function isUnnamedName(name){
+  return !name || !String(name).trim();
+}
+/* 画面表示用の名前: 未入力のチームは「未入力」と表示する。
+   データ上の名前（entrantName）は空のままにし、出力画像には何も描かない */
+function entrantDisplayName(t, entrantId){
+  var n = entrantName(t, entrantId);
+  return isUnnamedName(n) ? '未入力' : n;
+}
 function entrantKind(t, entrantId){
   for(var i=0;i<t.entrants.length;i++) if(t.entrants[i].id === entrantId) return t.entrants[i].kind;
   return null;
@@ -1214,7 +1227,8 @@ function openResetBracketConfirm2(tid){
 
 /* ================= チーム名の入力・編集（リセット・構造変更後の再入力） =================
    作成時の表形式入力と同じ並び・同じルールで、既存大会のチーム名を入力し直す画面。
-   左が1回戦（すべて入力必須）、右が2回戦のシード枠（空欄ならシードなし）。
+   左が1回戦（空欄でも保存でき、空欄は「未入力のチーム」になる）、
+   右が2回戦のシード枠（空欄ならシードなし）。
    保存すると入力内容から表が構築し直される。表画面からも、名前が空の間は
    「（チーム）名を入力する」ボタンでこの画面を開ける */
 var entryEditState = null;
@@ -1251,7 +1265,7 @@ function renderEntryEdit(errMsg){
   var html = '';
   if(entryEditState.notice) html += '<div class="notice">' + esc(entryEditState.notice) + '</div>';
   html += '<div class="card"><h2>' + esc(t.term) + '名の入力：「' + esc(t.name) + '」</h2>' +
-    '<div class="muted" style="margin-bottom:10px;">左の枠が1回戦の対戦です（すべて入力してください）。右の枠が2回戦のシード枠です。シード枠に入力した' + esc(t.term) + 'がシード' + esc(t.term) + 'になります（シードは合計' + MAX_SEEDS + 'まで、空欄ならシードなし）。対戦は入力した配置の通りに決まります。</div>';
+    '<div class="muted" style="margin-bottom:10px;">左の枠が1回戦の対戦です（空欄のまま保存すると、その枠は「未入力」として表示され、あとから名前を入力できます）。右の枠が2回戦のシード枠です。シード枠に入力した' + esc(t.term) + 'がシード' + esc(t.term) + 'になります（シードは合計' + MAX_SEEDS + 'まで、空欄ならシードなし）。対戦は入力した配置の通りに決まります。</div>';
   if(errMsg) html += '<div class="error">' + esc(errMsg) + '</div>';
   html += '<div class="entry-scroll"><div class="entry-grid">' +
     '<div class="entry-head"><div>1回戦</div><div></div><div>2回戦のシード枠</div></div>';
@@ -1280,16 +1294,15 @@ function submitEntryEdit(){
   if(!t){ renderHome(); return; }
   var r1 = entryEditState.r1.map(function(s){ return s.trim(); });
   var seeds = entryEditState.seeds.map(function(s){ return s.trim(); });
-  if(r1.some(function(s){ return !s; })){
-    renderEntryEdit('1回戦の枠はすべて入力してください。');
-    return;
-  }
+  /* 1回戦の枠は空欄でも保存できる（空欄は「未入力のチーム」として扱い、
+     大会の枠だけ先に仮作成できるようにする） */
   var seedCount = seeds.filter(function(s){ return !!s; }).length;
   if(seedCount > MAX_SEEDS){
     renderEntryEdit('シードは合計' + MAX_SEEDS + 'までです。今は ' + seedCount + ' 件入力されています。シード枠の入力を減らしてください。');
     return;
   }
-  var all = r1.concat(seeds.filter(function(s){ return !!s; }));
+  /* 重複チェックは実名同士のみ（空欄同士は重複とみなさない） */
+  var all = r1.filter(function(s){ return !!s; }).concat(seeds.filter(function(s){ return !!s; }));
   var seen = {}, dup = null;
   all.forEach(function(n){ if(seen[n]) dup = n; seen[n] = true; });
   if(dup){ renderEntryEdit('同じ名前が重複しています：「' + dup + '」。名前はすべて異なるものにしてください。'); return; }
@@ -1372,7 +1385,7 @@ function renderCreate(errMsg){
     }).join('') + '</div>' +
     '<div class="muted" style="margin-top:8px;">1回戦で対戦する' + esc(cs.term) + 'の数は、2・4・8・16のどれかになるようにしてください。入りきらない' + esc(cs.term) + 'は、2回戦のシード枠に入れてください。</div></div>';
   html += '<div class="card"><h2>トーナメント表の形で入力</h2>' +
-    '<div class="muted" style="margin-bottom:10px;">左の枠が1回戦の対戦です（すべて入力してください）。右の枠が2回戦のシード枠です。シード枠に入力した' + esc(cs.term) + 'がシード' + esc(cs.term) + 'になります（シードは合計' + MAX_SEEDS + 'まで、空欄ならシードなし）。対戦は入力した配置の通りに決まります。</div>';
+    '<div class="muted" style="margin-bottom:10px;">左の枠が1回戦の対戦です（空欄のまま作成すると、その枠は「未入力」として表示され、あとから名前を入力できます）。右の枠が2回戦のシード枠です。シード枠に入力した' + esc(cs.term) + 'がシード' + esc(cs.term) + 'になります（シードは合計' + MAX_SEEDS + 'まで、空欄ならシードなし）。対戦は入力した配置の通りに決まります。</div>';
   if(errMsg) html += '<div class="error">' + esc(errMsg) + '</div>';
   html += '<div class="entry-scroll"><div class="entry-grid">' +
     '<div class="entry-head"><div>1回戦</div><div></div><div>2回戦のシード枠</div></div>';
@@ -1408,16 +1421,15 @@ function submitCreate(){
   if(!name){ renderCreate('大会名を入力してください。'); return; }
   var r1 = cs.round1Names.map(function(s){ return s.trim(); });
   var seeds = cs.seedNames.map(function(s){ return s.trim(); });
-  if(r1.some(function(s){ return !s; })){
-    renderCreate('1回戦の枠はすべて入力してください。\n1回戦で対戦する' + cs.term + 'の数は、2・4・8・16のどれかになるようにしてください。入りきらない' + cs.term + 'は、2回戦のシード枠に入れてください。');
-    return;
-  }
+  /* 1回戦の枠は空欄でも作成できる（空欄は「未入力のチーム」として扱い、
+     大会の枠だけ先に仮作成できるようにする） */
   var seedCount = seeds.filter(function(s){ return !!s; }).length;
   if(seedCount > MAX_SEEDS){
     renderCreate('シードは合計' + MAX_SEEDS + 'までです。今は ' + seedCount + ' 件入力されています。シード枠の入力を減らしてください。');
     return;
   }
-  var all = r1.concat(seeds.filter(function(s){ return !!s; }));
+  /* 重複チェックは実名同士のみ（空欄同士は重複とみなさない） */
+  var all = r1.filter(function(s){ return !!s; }).concat(seeds.filter(function(s){ return !!s; }));
   var seen = {}, dup = null;
   all.forEach(function(n){ if(seen[n]) dup = n; seen[n] = true; });
   if(dup){ renderCreate('同じ名前が重複しています：「' + dup + '」。名前はすべて異なるものにしてください。'); return; }
@@ -1467,7 +1479,12 @@ function teamRowHTML(t, match, side){
   if(!pid){
     html += '<span class="tname tbd">対戦相手待ち</span>';
   }else{
-    html += '<span class="tname" data-rename="' + pid + '" title="タップして名前を変更">' + esc(entrantName(t, pid)) + '</span>';
+    if(isUnnamedName(entrantName(t, pid))){
+      /* 未入力のチーム: 黄色い文字で「未入力」と表示。タップで名前を後から入力できる */
+      html += '<span class="tname unnamed" data-rename="' + pid + '" title="タップして名前を入力">未入力</span>';
+    }else{
+      html += '<span class="tname" data-rename="' + pid + '" title="タップして名前を変更">' + esc(entrantName(t, pid)) + '</span>';
+    }
     /* シードバッジは2回戦のシード枠位置（=2回戦の試合でシード本人が登場する行）にだけ表示 */
     if(match.id.indexOf('r2_') === 0 && entrantKind(t, pid) === 'seed'){
       html += '<span class="seed-badge">シード</span>';
@@ -1501,7 +1518,7 @@ function renderTournament(tid){
     html += '<div id="cloudBannerWrap">' + cloudBannerHTML(cloud) + '</div>';
   }
   if(champ){
-    html += '<div class="champ">🏆 優勝：' + esc(entrantName(t, champ)) + '</div>';
+    html += '<div class="champ">🏆 優勝：' + esc(entrantDisplayName(t, champ)) + '</div>';
   }
   /* リセット直後など、名前が空の参加者がいる場合は再入力への導線を出す（ローカル大会のみ。
      クラウド大会の作業コピーは対象外） */
@@ -1711,9 +1728,9 @@ function openScoreModal(tid, matchId){
   }
   var roundName = Core.groupName(m.group, t.groups.length);
   var html = '<h2>' + esc(roundName) + '：ポイント入力</h2>' +
-    '<label class="field"><span>' + esc(entrantName(t, p[0])) + ' のポイント</span>' +
+    '<label class="field"><span>' + esc(entrantDisplayName(t, p[0])) + ' のポイント</span>' +
     '<input type="number" id="scoreA" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="' + (m.scoreA === null ? '' : m.scoreA) + '"></label>' +
-    '<label class="field"><span>' + esc(entrantName(t, p[1])) + ' のポイント</span>' +
+    '<label class="field"><span>' + esc(entrantDisplayName(t, p[1])) + ' のポイント</span>' +
     '<input type="number" id="scoreB" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="' + (m.scoreB === null ? '' : m.scoreB) + '"></label>' +
     '<div class="error" id="scoreErr" style="display:none;"></div>' +
     '<div class="muted">ポイントが高い方が勝者になります。</div>' +
@@ -1767,8 +1784,8 @@ function maybePromptTransfer(tid, matchId){
   if(!t) return;
   var info = Core.pendingTransfer(t, matchId);
   if(!info) return;
-  var winnerName = entrantName(t, info.winner);
-  var loserName = entrantName(t, info.loser);
+  var winnerName = entrantDisplayName(t, info.winner);
+  var loserName = entrantDisplayName(t, info.loser);
   var html = '<h2>ボーナスの譲渡</h2>' +
     '<div class="muted">' + esc(loserName) + ' にはボーナスが ' + info.amount + ' 個残っています。<br>' +
     esc(loserName) + ' の了承があれば、このボーナスを ' + esc(winnerName) + ' に譲渡できます。譲渡しますか？</div>' +
@@ -1793,7 +1810,7 @@ function openBonusModal(tid, entrantId, matchId){
   function html(){
     var n = Core.bonusAt(t, entrantId, matchId);
     return '<h2>ボーナス個数</h2>' +
-      '<div class="muted" style="text-align:center;">' + esc(entrantName(t, entrantId)) + '</div>' +
+      '<div class="muted" style="text-align:center;">' + esc(entrantDisplayName(t, entrantId)) + '</div>' +
       '<div class="bonus-count">🎁×<span id="bonusNum">' + n + '</span></div>' +
       '<div class="bonus-btns"><button type="button" id="bonusMinus">−</button><button type="button" id="bonusPlus">＋</button></div>' +
       '<div class="muted" style="text-align:center; margin-top:10px;">ボーナスは表示のみで、勝敗には影響しません。変更はこの試合から先の試合に反映され、前の試合の表示は変わりません。</div>' +
