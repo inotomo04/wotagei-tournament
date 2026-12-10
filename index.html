@@ -2080,6 +2080,8 @@ function buildExportCanvas(t, bgImg){
      - チーム名の枠は両端に1チーム1つだけ。途中ラウンドは枠を描かず、ラインだけで表現する。
      - 各試合は「合流点」を持ち、2本のラインが直角ステップ（水平→垂直→水平）で合流する。
        合流点のYは、2つの到来ラインのY（枠のY／前試合の合流点Y）の平均で決める。
+       角（エルボー）のXは対戦する2チームで共通とし、2つの角を1本の縦線が結び、
+       合流点はその縦線の中点に来る（到来ラインごとに角を決めるとシード戦等でズレる）。
      - 赤線ルール（区間単位）: 到来ラインは「水平区間（始点→角）」「垂直区間（角→合流点）」
        「合流点へ入る最後の水平区間」の3つに分けて描く。角は水平区間が垂直に折れる点。
        水平区間は、その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
@@ -2183,6 +2185,23 @@ function buildExportCanvas(t, bgImg){
       }
       junction[m.id] = {x: x, y: junctionY(m.id), side: side};
     });
+    /* 角（エルボー）のXは対戦ごとに1つに定める。到来ラインの始点Xが食い違う対戦
+       （シード戦＝枠から来るラインと前合流点から来るライン、勝ち上がりの深さが
+       違うチーム同士の対戦）でも、両チームの角が同じXに揃い、2つの角を結ぶ
+       縦線が1本になり、合流点がその中点に来るようにする。
+       角の位置は「合流点に最も近い到来ラインの始点」と合流点の中点とする
+       （従来から揃っていた対戦の角の位置は変わらない）。決勝（side=0）は
+       両側から到来するため対象外で、従来どおり各ラインの中点を使う */
+    t.matches.forEach(function(m){
+      var dj = junction[m.id];
+      if(!dj || dj.side === 0) return;
+      function feederX(src){
+        return src.entrant ? (frames[src.entrant].side > 0 ? FRAME_XL + FRAME_W : FRAME_XR) : junction[src.match].x;
+      }
+      var fxA = feederX(m.aSrc), fxB = feederX(m.bSrc);
+      var deepX = dj.side > 0 ? Math.max(fxA, fxB) : Math.min(fxA, fxB);
+      dj.elbowX = (deepX + dj.x) / 2;
+    });
   }
 
   var fj = junction[finalMatch.id];
@@ -2226,7 +2245,10 @@ function buildExportCanvas(t, bgImg){
          前の試合が未決着（対戦相手が未定）の区間は黒 */
       toCornerRed = participant != null;
     }
-    var elbowX = sx + (dj.x - sx) / 2;
+    /* 角のXは、対戦ごとに定めた共通の値（dj.elbowX）を使う。到来ラインごとに
+       中点を計算すると、始点Xの違うライン同士で角がズレて縦線が分離してしまう。
+       elbowX が無い場合（最小構成・決勝）だけ従来どおり各ラインの中点を使う */
+    var elbowX = (dj.elbowX != null && sideSign === dj.side) ? dj.elbowX : sx + (dj.x - sx) / 2;
     ctx.lineWidth = 3;
     /* 水平区間（始点→角）: その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
        勝ち上がってきたチームは次の対戦が未決着でも角まで赤い（toCornerRed の判定どおり） */
@@ -2261,8 +2283,18 @@ function buildExportCanvas(t, bgImg){
     }
   }
   t.matches.forEach(function(m){
-    drawInLine(m, m.aSrc);
-    drawInLine(m, m.bSrc);
+    /* 合流区間は対戦する両チームで同一座標に重なるため、敗者のラインを先に描き、
+       勝者のラインを後に描いて、赤い合流区間が黒に覆われず上に重なるようにする。
+       勝者がいない対戦では順序は見た目に影響しない */
+    var w = Core.winnerOf(t, m);
+    var pa = m.aSrc.entrant ? m.aSrc.entrant : Core.winnerOf(t, Core.matchById(t, m.aSrc.match));
+    if(w != null && pa === w){
+      drawInLine(m, m.bSrc);
+      drawInLine(m, m.aSrc);
+    }else{
+      drawInLine(m, m.aSrc);
+      drawInLine(m, m.bSrc);
+    }
   });
 
   /* 王冠への縦線（優勝が決まっていれば赤）と王冠マーク */
