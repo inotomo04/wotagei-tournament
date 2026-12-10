@@ -2050,8 +2050,27 @@ function buildExportCanvas(t, bgImg){
   ctx.scale(L.scale || 1, L.scale || 1);
   ctx.translate(-DW / 2 + (L.dx || 0), -DH / 2 + (L.dy || 0));
 
+  /* ===== 出力レイアウト（ライン方式） =====
+     - チーム名の枠は両端に1チーム1つだけ。途中ラウンドは枠を描かず、ラインだけで表現する。
+     - 各試合は「合流点」を持ち、2本のラインが直角ステップ（水平→垂直→水平）で合流する。
+       合流点のYは、2つの到来ラインのY（枠のY／前試合の合流点Y）の平均で決める。
+     - 赤線ルール: 枠から最初の試合への区間は「その試合に勝ったら」赤、
+       前試合の合流点から次の試合への区間は「前試合に勝って勝ち上がってきたら」赤。
+       つまり勝ち進むたびに、赤い区間が次の合流点まで伸びていく。
+       優勝が決まったら、決勝の合流点から王冠までの縦線も赤になる。 */
   var top = 110, bottom = 1035, areaH = bottom - top;
-  var M = t.round1Count / 2;
+  var centerX = DW / 2, centerY = (top + bottom) / 2;
+  var M = t.round1Count / 2; /* 1回戦の試合数 */
+  var finalMatch = Core.matchById(t, t.finalMatchId);
+
+  var FRAME_W = 250;
+  var FRAME_XL = 84;                /* 左端の枠の左x（さらに外側にボーナス表示の余地を残す） */
+  var FRAME_XR = DW - 84 - FRAME_W; /* 右端の枠の左x */
+  var frameH = 52;
+
+  var frames = {};   /* entrantId -> {y, side}  side: +1=左端（ラインは右方向へ）, -1=右端 */
+  var junction = {}; /* matchId -> {x, y, side}  side: +1=左山, -1=右山, 0=決勝 */
+
   /* 暗幕パネル: 表の外形（x0,y0)-(x1,y1) に余白を付けて、配置変換の中で描く。
      表と一緒に移動・拡縮する。背景画像がある場合のみ（従来どおり） */
   var OVERLAY_PAD = 30;
@@ -2060,185 +2079,192 @@ function buildExportCanvas(t, bgImg){
     ctx.fillStyle = 'rgba(0,0,0,' + (typeof t.settings.overlay === 'number' ? t.settings.overlay : 0.55) + ')';
     ctx.fillRect(x0 - OVERLAY_PAD, y0 - OVERLAY_PAD, (x1 - x0) + OVERLAY_PAD * 2, (y1 - y0) + OVERLAY_PAD * 2);
   }
-  var pos = {}; /* matchId -> {x,y,w,h} yは中心 */
-  var nameFontSize = 19;
 
-  function drawBox(m, x, yCenter, w, h){
-    pos[m.id] = {x:x, y:yCenter, w:w, h:h};
+  if(M === 1){
+    /* 最小構成: 決勝のみ（シード戦が決勝の場合もある） */
+    frameH = 56;
+    if(finalMatch.id === 'r1_0'){
+      frames[finalMatch.aSrc.entrant] = {y: centerY - 62, side: 1};
+      frames[finalMatch.bSrc.entrant] = {y: centerY + 62, side: -1};
+      junction[finalMatch.id] = {x: centerX, y: centerY, side: 0};
+    }else{
+      var r1m = Core.matchById(t, 'r1_0');
+      frames[r1m.aSrc.entrant] = {y: centerY - 96, side: 1};
+      frames[r1m.bSrc.entrant] = {y: centerY - 32, side: 1};
+      junction[r1m.id] = {x: FRAME_XL + FRAME_W + 210, y: centerY - 64, side: 1};
+      frames[finalMatch.bSrc.entrant] = {y: centerY + 64, side: -1};
+      junction[finalMatch.id] = {x: centerX, y: centerY, side: 0};
+    }
+  }else{
+    var half = M / 2;
+    var spacing = areaH / half;
+    frameH = Math.max(40, Math.min(56, spacing * 0.2));
+    function bandTop(i){ var li = i < half ? i : i - half; return top + li * spacing; }
+    t.matches.forEach(function(m){
+      if(m.id.indexOf('r1_') === 0){
+        var i = Number(m.id.slice(3));
+        var seeded = !!Core.matchById(t, 'r2_' + i);
+        var bt = bandTop(i), bside = i < half ? 1 : -1;
+        /* シードがある山は1回戦の2枠をバンド上半分に寄せ、下半分をシード枠に空ける。
+           こうすると枠同士もライン同士も重ならず、シードの合流点はバンド中央に来る */
+        frames[m.aSrc.entrant] = {y: bt + spacing * (seeded ? 0.125 : 0.25), side: bside};
+        frames[m.bSrc.entrant] = {y: bt + spacing * (seeded ? 0.375 : 0.75), side: bside};
+      }else if(m.id.indexOf('r2_') === 0){
+        var j = Number(m.id.slice(3));
+        frames[m.bSrc.entrant] = {y: bandTop(j) + spacing * 0.75, side: j < half ? 1 : -1};
+      }
+    });
+    /* 合流点のY: 到来ラインのY（枠／前試合の合流点）の平均 */
+    var yMemo = {};
+    function arrivalY(src){
+      return src.entrant ? frames[src.entrant].y : junctionY(src.match);
+    }
+    function junctionY(mid){
+      if(yMemo[mid] != null) return yMemo[mid];
+      var mm = Core.matchById(t, mid);
+      var y = (arrivalY(mm.aSrc) + arrivalY(mm.bSrc)) / 2;
+      yMemo[mid] = y;
+      return y;
+    }
+    /* 合流点のX: ラウンド（group）ごとに列を割り、決勝は中央 */
+    var colsPerSide = Math.max(1, t.groups.length - 1);
+    var stepX = (centerX - (FRAME_XL + FRAME_W)) / (colsPerSide + 1);
+    function matchSide(mid){
+      if(mid === t.finalMatchId) return 0;
+      var mm = Core.matchById(t, mid);
+      if(mid.indexOf('r1_') === 0 || mid.indexOf('r2_') === 0){
+        return Number(mid.split('_')[1]) < half ? 1 : -1;
+      }
+      var sa = matchSide(mm.aSrc.match), sb = matchSide(mm.bSrc.match);
+      return sa === sb ? sa : 0;
+    }
+    t.matches.forEach(function(m){
+      var side = matchSide(m.id);
+      var x;
+      if(side === 0){
+        x = centerX;
+      }else{
+        var off = (m.group + 1) * stepX;
+        x = side > 0 ? FRAME_XL + FRAME_W + off : DW - (FRAME_XL + FRAME_W + off);
+      }
+      junction[m.id] = {x: x, y: junctionY(m.id), side: side};
+    });
+  }
+
+  var fj = junction[finalMatch.id];
+  /* 王冠: 決勝の合流点から上向きに縦線を伸ばし、その先端に置く */
+  var CROWN_W = 68, CROWN_H = 42;
+  var crownBaseY = fj.y - 128; /* 王冠の台座の下端y */
+  var crownTopY = crownBaseY - CROWN_H - 8;
+
+  /* 暗幕パネル: 枠・ボーナス表示・王冠を含む表全体の外形に合わせる */
+  var minFrameY = Infinity, maxFrameY = -Infinity;
+  Object.keys(frames).forEach(function(pid){
+    minFrameY = Math.min(minFrameY, frames[pid].y - frameH / 2);
+    maxFrameY = Math.max(maxFrameY, frames[pid].y + frameH / 2);
+  });
+  drawOverlayPanel(36, Math.min(minFrameY, crownTopY), DW - 36, maxFrameY);
+
+  /* ===== ライン描画 =====
+     各試合について、2本の到来ラインを合流点へ直角ステップで引く。
+     ポイントは、そのラインが合流する手前の角（エルボー）の近くに小さく表示する */
+  function drawInLine(m, src){
+    var dj = junction[m.id];
+    var sx, sy, sideSign, red;
+    if(src.entrant){
+      var f = frames[src.entrant];
+      sx = f.side > 0 ? FRAME_XL + FRAME_W : FRAME_XR;
+      sy = f.y;
+      sideSign = f.side;
+      red = Core.winnerOf(t, m) === src.entrant;
+    }else{
+      var sj = junction[src.match];
+      sx = sj.x; sy = sj.y;
+      sideSign = sj.side;
+      red = !!Core.winnerOf(t, Core.matchById(t, src.match));
+    }
+    var elbowX = sx + (dj.x - sx) / 2;
+    ctx.strokeStyle = red ? '#d90000' : '#141414';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(elbowX, sy);
+    ctx.lineTo(elbowX, dj.y);
+    ctx.lineTo(dj.x, dj.y);
+    ctx.stroke();
+    /* ポイント（入力済みの対戦のみ）: エルボーの手前、ラインの少し上に表示 */
+    var score = (src === m.aSrc) ? m.scoreA : m.scoreB;
+    if(score !== null && score !== undefined){
+      ctx.font = '700 15px sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
+      ctx.textBaseline = 'middle';
+      if(sideSign > 0){ ctx.textAlign = 'right'; ctx.fillText(String(score), elbowX - 7, sy - 10); }
+      else{ ctx.textAlign = 'left'; ctx.fillText(String(score), elbowX + 7, sy - 10); }
+      ctx.shadowBlur = 0;
+    }
+  }
+  t.matches.forEach(function(m){
+    drawInLine(m, m.aSrc);
+    drawInLine(m, m.bSrc);
+  });
+
+  /* 王冠への縦線（優勝が決まっていれば赤）と王冠マーク */
+  var champ = Core.championId(t);
+  ctx.strokeStyle = champ ? '#d90000' : '#141414';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(fj.x, fj.y);
+  ctx.lineTo(fj.x, crownBaseY);
+  ctx.stroke();
+  drawCrown(fj.x, crownTopY, CROWN_W, CROWN_H);
+  function drawCrown(cx, ty, w, h){
+    /* Canvasパスで描くベクター王冠。枠と同じ「白地＋太い黒枠」でモノクロ基調に合わせる */
+    var x0 = cx - w / 2, x1 = cx + w / 2;
+    ctx.beginPath();
+    ctx.moveTo(x0, ty + h);
+    ctx.lineTo(x0, ty + h * 0.22);
+    ctx.lineTo(cx - w * 0.26, ty + h * 0.58);
+    ctx.lineTo(cx, ty);
+    ctx.lineTo(cx + w * 0.26, ty + h * 0.58);
+    ctx.lineTo(x1, ty + h * 0.22);
+    ctx.lineTo(x1, ty + h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    ctx.fill();
+    ctx.strokeStyle = '#141414'; ctx.lineWidth = 3.5;
+    ctx.stroke();
+    /* 台座 */
+    ctx.fillStyle = '#141414';
+    ctx.fillRect(x0, ty + h + 3, w, 5);
+  }
+
+  /* ===== 名前枠（両端のみ）とボーナス（枠のさらに外側） ===== */
+  var namePx = Math.round(frameH * 0.46);
+  Object.keys(frames).forEach(function(pid){
+    var f = frames[pid];
+    var x = f.side > 0 ? FRAME_XL : FRAME_XR;
     ctx.shadowBlur = 0;
     /* 参考画像スタイル: 白〜半透明の白地・太い黒枠・角丸なし */
     ctx.fillStyle = 'rgba(255,255,255,0.94)';
     ctx.strokeStyle = '#141414'; ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.rect(x, yCenter - h / 2, w, h);
+    ctx.rect(x, f.y - frameH / 2, FRAME_W, frameH);
     ctx.fill(); ctx.stroke();
-    var p = Core.participantsOf(t, m);
-    var winner = Core.winnerOf(t, m);
-    var rowH = h / 2;
-    for(var side = 0; side < 2; side++){
-      var pid = p[side];
-      var ry = yCenter - h / 2 + rowH * side;
-      var cy = ry + rowH / 2;
-      if(side === 1){
-        ctx.strokeStyle = 'rgba(20,20,20,0.45)'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(x, ry); ctx.lineTo(x + w, ry); ctx.stroke();
-      }
-      ctx.textBaseline = 'middle';
-      if(!pid){
-        ctx.fillStyle = '#666666'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('対戦相手待ち', x + w / 2, cy);
-      }else{
-        var isSeedSlot = (m.id.indexOf('r2_') === 0 && entrantKind(t, pid) === 'seed');
-        var isWinner = winner && winner === pid;
-        /* ボーナス（左下に小さく。この試合時点の値を使う） */
-        ctx.fillStyle = '#141414'; ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
-        ctx.fillText('🎁×' + Core.bonusAt(t, pid, m.id), x + 6, ry + rowH - 9);
-        /* ポイント（右端に小さく） */
-        var sc = side === 0 ? m.scoreA : m.scoreB;
-        if(sc !== null){
-          ctx.font = '700 16px sans-serif'; ctx.textAlign = 'right';
-          ctx.fillText(String(sc), x + w - 7, cy);
-        }
-        /* チーム名（中央寄せ・黒・筆文字風フォント） */
-        ctx.fillStyle = (winner && !isWinner) ? '#5a5a5a' : '#111111';
-        ctx.font = '700 ' + (nameFontSize + 5) + 'px ' + BRUSH_FONT;
-        ctx.textAlign = 'center';
-        ctx.fillText(truncateText(ctx, entrantName(t, pid), w - 76), x + w / 2, cy);
-        /* シード表記（左上の小さな黒タグ） */
-        if(isSeedSlot){
-          ctx.fillStyle = '#141414';
-          ctx.fillRect(x + 4, ry + 3, 36, 14);
-          ctx.fillStyle = '#ffffff'; ctx.font = '700 9px sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText('シード', x + 22, ry + 10.5);
-        }
-      }
-    }
-  }
-  function drawConnector(fromId, toId, dir){
-    var a = pos[fromId], b = pos[toId];
-    if(!a || !b) return;
-    /* 勝ち上がりが決まった試合からの線は赤、未決定は黒。どちらも直角ステップ線 */
-    var fm = Core.matchById(t, fromId);
-    var decided = fm && Core.winnerOf(t, fm);
-    ctx.strokeStyle = decided ? '#d90000' : '#141414';
-    ctx.lineWidth = 3;
-    var ax = dir > 0 ? a.x + a.w : a.x;
-    var bx = dir > 0 ? b.x : b.x + b.w;
-    var midX = ax + (bx - ax) / 2;
-    ctx.beginPath();
-    ctx.moveTo(ax, a.y); ctx.lineTo(midX, a.y); ctx.lineTo(midX, b.y); ctx.lineTo(bx, b.y);
-    ctx.stroke();
-  }
-  function consumerOf(mid){
-    var target = null;
-    t.matches.forEach(function(x){ if(x.aSrc.match === mid || x.bSrc.match === mid) target = x; });
-    return target;
-  }
-
-  var finalMatch = Core.matchById(t, t.finalMatchId);
-  var finalW = 268, finalH = 96;
-  var finalX = DW / 2 - finalW / 2, finalY = (top + bottom) / 2;
-
-  if(M === 1){
-    /* 最小構成: 決勝を中央に。シード戦が決勝の場合は1回戦を左に添える */
-    var isR2Final = finalMatch.id.indexOf('r2_') === 0;
-    drawOverlayPanel(isR2Final ? 180 : finalX, finalY - finalH / 2, finalX + finalW, finalY + finalH / 2);
-    drawBox(finalMatch, finalX, finalY, finalW, finalH);
-    if(isR2Final){
-      var r1m = Core.matchById(t, 'r1_0');
-      drawBox(r1m, 180, finalY, 250, 84);
-      drawConnector('r1_0', finalMatch.id, 1);
-    }
-  }else{
-    var half = M / 2;
-    var spacing = areaH / half;
-    var boxH = Math.max(36, Math.min(78, spacing - 10));
-    nameFontSize = boxH >= 56 ? 19 : 14;
-    /* 暗幕パネル: 左右端の列〜列名テキスト〜最下段ボックス下端までを覆う */
-    drawOverlayPanel(30, top - 52, DW - 30, (bottom - spacing / 2) + boxH / 2);
-    /* 中心Yのメモ化 */
-    var centerMemo = {};
-    function centerOf(mid){
-      if(centerMemo[mid] != null) return centerMemo[mid];
-      var m = Core.matchById(t, mid);
-      var y;
-      if(mid.indexOf('r1_') === 0){
-        var idx = Number(mid.slice(3));
-        var base = idx < half ? 0 : half;
-        y = top + spacing * ((idx - base) + 0.5);
-      }else if(mid.indexOf('r2_') === 0){
-        y = centerOf('r1_' + mid.slice(3));
-      }else{
-        var pa = Core.srcParticipant ? null : null;
-        var aId = m.aSrc.match, bId = m.bSrc.match;
-        y = (centerOf(aId) + centerOf(bId)) / 2;
-      }
-      centerMemo[mid] = y;
-      return y;
-    }
-    var anySeed = t.matches.some(function(m){ return m.id.indexOf('r2_') === 0; });
-    [0, 1].forEach(function(sideSign){
-      var base = sideSign === 0 ? 0 : half;
-      var dir = sideSign === 0 ? 1 : -1;
-      /* このサイドの列を構成 */
-      var cols = [];
-      var r1ids = [];
-      for(var i = base; i < base + half; i++) r1ids.push('r1_' + i);
-      cols.push({name: Core.groupName(0, t.groups.length), ids: r1ids});
-      var seedIds = r1ids.map(function(rid){ return 'r2_' + rid.slice(3); })
-        .filter(function(rid){ return !!Core.matchById(t, rid); });
-      if(seedIds.length) cols.push({name: Core.groupName(1, t.groups.length), ids: seedIds});
-      /* xレベルのうち、このサイドに収まる試合 */
-      var level = 0;
-      while(true){
-        var span = Math.pow(2, level + 1);
-        var ids = [];
-        t.matches.forEach(function(m){
-          if(m.id.indexOf('x_' + level + '_') === 0){
-            var k = Number(m.id.split('_')[2]);
-            var start = k * span;
-            if(start >= base && start + span <= base + half) ids.push(m.id);
-          }
-        });
-        if(!ids.length) break;
-        var gIdx = (anySeed ? 2 : 1) + level;
-        cols.push({name: Core.groupName(gIdx, t.groups.length), ids: ids});
-        level++;
-      }
-      var areaX0 = sideSign === 0 ? 30 : DW / 2 + 150;
-      var areaX1 = sideSign === 0 ? DW / 2 - 150 : DW - 30;
-      var colW = (areaX1 - areaX0) / cols.length;
-      var boxW = Math.min(240, colW - 18);
-      cols.forEach(function(col, ci){
-        var cx = dir > 0 ? areaX0 + colW * (ci + 0.5) : areaX1 - colW * (ci + 0.5);
-        ctx.fillStyle = '#ffffff'; ctx.font = '700 19px sans-serif'; ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 4;
-        ctx.fillText(col.name, cx, top - 26);
-        col.ids.forEach(function(mid){
-          var m = Core.matchById(t, mid);
-          drawBox(m, cx - boxW / 2, centerOf(mid), boxW, boxH);
-        });
-      });
-      /* コネクタ: このサイドの全試合 → 消費先（サイド内 or 決勝） */
-      cols.forEach(function(col){
-        col.ids.forEach(function(mid){
-          var cons = consumerOf(mid);
-          if(!cons) return;
-          if(cons.id === finalMatch.id){
-            if(!pos[finalMatch.id]) drawBox(finalMatch, finalX, finalY, finalW, finalH);
-            drawConnector(mid, finalMatch.id, dir);
-          }else if(pos[cons.id]){
-            drawConnector(mid, cons.id, dir);
-          }
-        });
-      });
-    });
-    if(!pos[finalMatch.id]) drawBox(finalMatch, finalX, finalY, finalW, finalH);
-    ctx.fillStyle = '#ffffff'; ctx.font = '700 20px sans-serif'; ctx.textAlign = 'center';
-    ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 4;
-    ctx.fillText('決勝', DW / 2, finalY - finalH / 2 - 24);
+    /* チーム名（中央寄せ・黒・筆文字風フォント） */
+    ctx.fillStyle = '#111111';
+    ctx.font = '700 ' + namePx + 'px ' + BRUSH_FONT;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(truncateText(ctx, entrantName(t, pid), FRAME_W - 24), x + FRAME_W / 2, f.y + 1);
+    /* ボーナス: 出力時点の現在所持数を、枠のさらに外側（端側）に表示する。0個も表示 */
+    ctx.font = '15px sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
+    if(f.side > 0){ ctx.textAlign = 'right'; ctx.fillText('🎁×' + Core.bonusAt(t, pid, null), x - 10, f.y); }
+    else{ ctx.textAlign = 'left'; ctx.fillText('🎁×' + Core.bonusAt(t, pid, null), x + FRAME_W + 10, f.y); }
     ctx.shadowBlur = 0;
-  }
+  });
+
   ctx.restore(); /* 配置調整の変換を戻す */
   return cv;
 }
