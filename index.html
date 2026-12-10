@@ -229,10 +229,21 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
 }
 input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 .bg-preview{width:100%; border-radius:10px; border:1px solid var(--line); margin-top:8px;}
-/* 背景テンプレート一覧（モーダル内）: サムネイルを2列グリッドで並べ、タップでも選べる */
+/* 背景テンプレート一覧（モーダル内）: サムネイルを2列グリッドで並べ、タップでも選べる。
+   選択画面には追加フォームや削除ボタンを常時出さず、右上の歯車ボタンから
+   管理画面（追加・削除）へ切り替える */
+.tpl-head{display:flex; align-items:flex-start; justify-content:space-between; gap:12px;}
+.tpl-head h2{margin-bottom:12px;}
+.tpl-gear{
+  width:44px; height:44px; flex:0 0 44px; border-radius:50%;
+  background:var(--panel2); color:var(--text); border:1px solid var(--line);
+  font-size:22px; line-height:1; padding:0;
+  display:inline-flex; align-items:center; justify-content:center;
+}
 .tpl-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;}
 .tpl-item{border:1px solid var(--line); border-radius:10px; padding:8px; background:var(--bg);}
 .tpl-thumb{width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:6px; display:block; cursor:pointer; background:#000;}
+.tpl-thumb-static{cursor:default;}
 .tpl-name{font-size:13px; font-weight:700; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .tpl-item .row{margin-top:6px;}
 .tpl-item .row .btn{flex:1;}
@@ -699,9 +710,10 @@ var DB = loadData();
    - 戻る操作で表示した画面は履歴に積み直さない（navBackTarget で到着を判定する。
      出力プレビューのように描画が非同期な画面でも、到着時の saveViewState で判定できる）。
    - 履歴はメモリ上のみ。再読み込みで復元された直後は履歴が無いためボタンは出ない。
-   - 履歴の記述子は復元用（localStorage）とは分離する。復元用は従来通り、クラウド大会の
-     設定・出力プレビューもクラウド大会自体へ正規化するが、履歴ではサブ画面まで区別し、
-     戻るボタンが必ず1画面ずつ戻るようにする（クラウド大会の出力→表画面→一覧）。 */
+   - 履歴の記述子は復元用（localStorage）とは分離する。復元用には実際に表示している
+     サブ画面とクラウドの閲覧/編集モードまで保存し、更新後も同じ画面へ戻す。
+     履歴ではモード切替を画面遷移として扱わず、サブ画面だけを区別して、戻るボタンが
+     必ず1画面ずつ戻るようにする（クラウド大会の出力→表画面→一覧）。 */
 var navStack = [];
 var navCurrent = null;
 var navBackTarget = null;
@@ -748,23 +760,26 @@ function flushCloudSaveIfNeeded(){
 function renderViewDesc(v){
   if(!v) return;
   if(v.view === 'home') renderHome();
+  else if(v.view === 'create') startCreate();
   else if(v.view === 'cloudList') renderCloudList();
-  else if(v.view === 'cloud' && v.cloudId) openCloudView(v.cloudId, 'tournament');
-  else if((v.view === 'settings' || v.view === 'export') && v.cloudId) openCloudView(v.cloudId, v.view);
+  else if(v.view === 'cloud' && v.cloudId) openCloudView(v.cloudId, 'tournament', v.mode);
+  else if((v.view === 'settings' || v.view === 'export' || v.view === 'entryEdit') && v.cloudId) openCloudView(v.cloudId, v.view, v.mode);
   else if(v.view === 'settings') renderSettings(v.tid);
   else if(v.view === 'export') openExport(v.tid);
+  else if(v.view === 'entryEdit') startEntryEdit(v.tid);
   else renderTournament(v.tid);
 }
-/* クラウド大会の画面（表・設定・出力プレビュー）を表示する。
+/* クラウド大会の画面（表・設定・出力プレビュー・チーム名入力）を表示する。
    同じ大会のセッションが残っていれば再取得せずそのまま描画し（編集モードも維持される）、
-   セッションが無い場合だけクラウドから開き直す（その場合は表画面が開く） */
-function openCloudView(cloudId, view){
+   セッションが無い場合はクラウドから開き直して、指定された画面とモードを復元する */
+function openCloudView(cloudId, view, mode){
   if(typeof cloudSession !== 'undefined' && cloudSession && cloudSession.cloudId === cloudId){
     if(view === 'settings') renderSettings(cloudSession.localId);
     else if(view === 'export') openExport(cloudSession.localId);
+    else if(view === 'entryEdit') startEntryEdit(cloudSession.localId);
     else renderTournament(cloudSession.localId);
   }else{
-    openCloudTournament(cloudId);
+    openCloudTournament(cloudId, view, mode);
   }
 }
 function goBack(){
@@ -778,7 +793,7 @@ function goBack(){
   var target = null;
   while(navStack.length){
     var cand = navStack.pop();
-    if(!cand.cloudId && (cand.view === 'tournament' || cand.view === 'settings' || cand.view === 'export') && !findTournament(cand.tid)) continue;
+    if(!cand.cloudId && (cand.view === 'tournament' || cand.view === 'settings' || cand.view === 'export' || cand.view === 'entryEdit') && !findTournament(cand.tid)) continue;
     target = cand;
     break;
   }
@@ -792,36 +807,52 @@ function goBack(){
 }
 
 var VIEW_KEY = 'wotagei_tournament_view_v1';
-function saveViewState(view, tid){
+function saveViewState(view, tid, opts){
+  opts = opts || {};
   var isCloudScreen = (typeof cloudSession !== 'undefined' && cloudSession && tid && tid === cloudSession.localId);
+  /* 復元用（localStorage）には、更新後に同じ画面へ戻れるよう実際に表示している画面を保存する。
+     クラウド大会はサブ画面（設定・出力プレビュー等）と閲覧/編集モードも含める。
+     opts はクラウド大会の読み込み開始時など、セッション生成前に目標画面を保存する場合に使う */
+  var v;
+  if(view === 'cloudList'){
+    v = {view:'cloudList'};
+  }else if(view === 'create'){
+    v = {view:'create'};
+  }else if(view === 'cloud'){
+    v = {
+      view: (opts.view === 'settings' || opts.view === 'export' || opts.view === 'entryEdit') ? opts.view : 'cloud',
+      cloudId: tid,
+      mode: opts.mode === 'edit' ? 'edit' : 'view'
+    };
+  }else if(isCloudScreen){
+    v = {
+      view: view === 'tournament' ? 'cloud' : view,
+      cloudId: cloudSession.cloudId,
+      mode: cloudSession.mode === 'edit' ? 'edit' : 'view'
+    };
+  }else if(view === 'home' || !tid){
+    v = {view:'home'};
+  }else{
+    v = {view:view, tid:tid};
+  }
   try{
-    var v;
-    if(view === 'cloudList'){
-      v = {view:'cloudList'};
-    }else if(view === 'cloud'){
-      v = {view:'cloud', cloudId: tid};
-    }else if(isCloudScreen){
-      /* クラウド大会の設定・出力プレビュー等を開いていても、復元先はクラウド大会そのものにする */
-      v = {view:'cloud', cloudId: cloudSession.cloudId};
-    }else if(view === 'home' || !tid){
-      v = {view:'home'};
-    }else{
-      v = {view:view, tid:tid};
-    }
     localStorage.setItem(VIEW_KEY, JSON.stringify(v));
   }catch(e){}
   /* 戻るボタン用の履歴は復元用とは分離し、実際に表示した画面をそのまま積む。
-     クラウド大会の表画面は {view:'cloud'}、設定・出力プレビューは cloudId 付きの
-     別記述子にして、戻る際にサブ画面を飛ばさないようにする */
+     クラウド大会の表画面は {view:'cloud'}、設定・出力プレビュー等は cloudId 付きの
+     別記述子にして、戻る際にサブ画面を飛ばさないようにする。
+     閲覧/編集モードの切替は画面遷移ではないため、履歴の記述子には含めない */
   var h;
   if(view === 'cloudList'){
     h = {view:'cloudList'};
+  }else if(view === 'create'){
+    h = {view:'create'};
   }else if(view === 'cloud'){
-    h = {view:'cloud', cloudId: tid};
+    h = v.view === 'cloud' ? {view:'cloud', cloudId: tid} : {view:v.view, cloudId: tid};
   }else if(isCloudScreen){
-    h = (view === 'settings' || view === 'export')
-      ? {view:view, cloudId: cloudSession.cloudId}
-      : {view:'cloud', cloudId: cloudSession.cloudId};
+    h = view === 'tournament'
+      ? {view:'cloud', cloudId: cloudSession.cloudId}
+      : {view:view, cloudId: cloudSession.cloudId};
   }else if(view === 'home' || !tid){
     h = {view:'home'};
   }else{
@@ -1299,7 +1330,7 @@ function captureEntryEditInputs(){
 function renderEntryEdit(errMsg){
   var t = entryEditState ? findTournament(entryEditState.tid) : null;
   if(!t){ renderHome(); return; }
-  saveViewState('tournament', t.id);
+  saveViewState('entryEdit', t.id);
   currentTournamentId = t.id;
   setTitle(t.name);
   var M = t.round1Count / 2;
@@ -1407,7 +1438,7 @@ function captureCreateInputs(){
 }
 function renderCreate(errMsg){
   setTitle('新規大会を作成');
-  saveViewState('home'); /* 作成画面は作りかけの入力を保存しないため、再読み込み時はホームから */
+  saveViewState('create'); /* 入力途中の内容自体は保存しないが、更新後は作成画面へ戻す */
   var cs = createState;
   var M = cs.round1Count / 2;
   var html = '';
@@ -2183,6 +2214,10 @@ function kickBrushFont(t){
 async function openExport(tid){
   var t = findTournament(tid);
   if(!t) return;
+  /* 背景画像・フォントの読み込み待ちの間に更新されても出力プレビューへ戻れるよう、
+     非同期処理の前に表示状態を保存する */
+  saveViewState('export', t.id);
+  currentTournamentId = t.id;
   ensureLayout(t);
   var bgImg = await loadBgImage(t);
   await ensureBrushFont(t); /* 筆フォントの読み込みを待ってから描く（失敗しても代替フォントで進む） */
@@ -2193,6 +2228,7 @@ function renderExportPreview(){
   var t = findTournament(exportState.tid);
   if(!t) return;
   saveViewState('export', t.id);
+  currentTournamentId = t.id;
   var L = ensureLayout(t);
   var overlayNow = (typeof t.settings.overlay === 'number') ? t.settings.overlay : 0.55;
   var ovLocked = !!t.settings.overlayLocked;
@@ -3086,9 +3122,10 @@ function renderCloudListError(){
 }
 
 /* ================= クラウド大会を開く（閲覧／編集） ================= */
-function openCloudTournament(cloudId){
+function openCloudTournament(cloudId, targetView, mode){
   setTitle('クラウドの大会');
-  saveViewState('cloud', cloudId);
+  /* 読み込み中に更新されても、開こうとしていたサブ画面・モードへ戻れるよう先に保存する */
+  saveViewState('cloud', cloudId, {view: targetView, mode: mode});
   app.innerHTML = '<div class="card"><div class="muted">クラウドから読み込み中…</div></div>';
   cloudFetch('?select=id,name,starts_on,champion,data,updated_at&id=eq.' + encodeURIComponent(cloudId))
     .then(function(rows){
@@ -3102,14 +3139,17 @@ function openCloudTournament(cloudId){
         localId: localId,
         origId: t.id,
         tournament: t,
-        mode: 'view',
+        mode: mode === 'edit' ? 'edit' : 'view',
         saveState: 'idle',
         savedAt: '',
         saveTimer: null,
         dirty: false
       };
       t.id = localId; /* 作業コピーの識別子（クラウド保存時は origId に戻して送る） */
-      renderTournament(localId);
+      if(targetView === 'settings') renderSettings(localId);
+      else if(targetView === 'export') openExport(localId);
+      else if(targetView === 'entryEdit') startEntryEdit(localId);
+      else renderTournament(localId);
     })
     .catch(function(){
       cloudSession = null;
@@ -3349,7 +3389,9 @@ function doCloudDelete(){
      （クラウド大会の削除が閲覧モードでも可能なのと同じ方針。削除は2段階警告）。
      一方、テンプレートをクラウド大会へ「適用」する操作は背景アップロードと同じ扱いで、
      編集モードでは自動保存に乗り、閲覧モードではセッション内のみの変更になる。 */
-var bgTemplateState = null; /* {tid, rows} 表示中モーダルの対象大会と取得済みテンプレート */
+var bgTemplateState = null; /* {tid, rows, mode, loadState, notice, statusHtml, statusKind}
+   mode は 'select'（選択画面）/ 'manage'（歯車から開く追加・削除の管理画面）。
+   選択画面には追加フォームと削除ボタンを出さず、誤操作を防ぐ */
 function bgTemplateFetch(path, opts){
   opts = opts || {};
   opts.table = 'bg_templates';
@@ -3358,79 +3400,177 @@ function bgTemplateFetch(path, opts){
 function bgTemplateDisplayName(row){
   return (row && row.name && String(row.name).trim()) ? String(row.name) : '（名前なし）';
 }
-function openBgTemplates(tid, notice){
+function openBgTemplates(tid, notice, mode){
   var t = findTournament(tid);
   if(!t) return;
-  bgTemplateState = {tid: tid, rows: []};
-  openModal('<h2>背景テンプレート</h2>' +
-    '<div class="muted">クラウドで運営みんなと共有している背景画像のテンプレートです。選ぶと、この大会の背景にコピーされてプレビューにすぐ反映されます（あとでテンプレートを削除しても、この大会の背景は消えません）。</div>' +
-    '<div id="tplStatus" style="margin-top:10px;"><div class="muted">読み込み中…</div></div>' +
-    '<div id="tplList"></div>' +
-    '<h2 style="margin-top:18px;">テンプレートを追加</h2>' +
-    '<label class="field"><span>テンプレート名（任意）</span><input type="text" id="tplName" placeholder="例：神戦ロゴ背景"></label>' +
-    '<label class="btn" style="display:inline-block;">画像を選んで追加<input type="file" id="tplFile" accept="image/*" style="display:none;"></label>' +
-    '<div class="muted" style="margin-top:8px;">追加した画像は横最大1920pxに縮小してJPEGでクラウドに保存され、他の運営も使えるようになります。</div>' +
-    '<div class="actions"><button class="btn" id="tplClose">閉じる</button></div>');
-  document.getElementById('tplClose').addEventListener('click', closeModal);
-  document.getElementById('tplFile').addEventListener('change', function(e){
-    var file = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if(file) addBgTemplate(file);
-  });
+  bgTemplateState = {
+    tid: tid,
+    rows: [],
+    mode: mode === 'manage' ? 'manage' : 'select',
+    loadState: 'loading',
+    notice: '',
+    statusHtml: '<div class="muted">読み込み中…</div>',
+    statusKind: 'custom'
+  };
+  renderBgTemplateView();
   loadBgTemplates(notice);
 }
-function setTplStatus(html){
+/* 同じモーダル内で選択画面／管理画面を切り替える。取得済み一覧は保持するので、
+   切り替えのたびに再取得はしない（追加・削除・再試行の時だけ取得し直す） */
+function showBgTemplateSelect(){
+  if(!bgTemplateState) return;
+  bgTemplateState.mode = 'select';
+  renderBgTemplateView();
+  refreshBgTemplateReadyStatus();
+}
+function showBgTemplateManage(){
+  if(!bgTemplateState) return;
+  bgTemplateState.mode = 'manage';
+  renderBgTemplateView();
+  refreshBgTemplateReadyStatus();
+}
+function renderBgTemplateView(){
+  if(!bgTemplateState) return;
+  var manage = bgTemplateState.mode === 'manage';
+  var html;
+  if(manage){
+    html = '<div class="tpl-head"><h2>背景テンプレート管理</h2>' +
+      '<button type="button" class="btn small" id="tplBackTop">← 戻る</button></div>' +
+      '<div class="muted">クラウドで共有している背景テンプレートの追加・削除ができます。背景を選ぶ画面に戻るには「選択画面に戻る」を押してください。</div>' +
+      '<div id="tplStatus" style="margin-top:10px;">' + bgTemplateState.statusHtml + '</div>' +
+      '<div id="tplList"></div>' +
+      '<h2 style="margin-top:18px;">テンプレートを追加</h2>' +
+      '<label class="field"><span>テンプレート名（任意）</span><input type="text" id="tplName" placeholder="例：神戦ロゴ背景"></label>' +
+      '<label class="btn" style="display:inline-block;">画像を選んで追加<input type="file" id="tplFile" accept="image/*" style="display:none;"></label>' +
+      '<div class="muted" style="margin-top:8px;">追加した画像は横最大1920pxに縮小してJPEGでクラウドに保存され、他の運営も使えるようになります。</div>' +
+      '<div class="actions"><button class="btn primary" id="tplBack">選択画面に戻る</button>' +
+      '<button class="btn" id="tplClose">閉じる</button></div>';
+  }else{
+    html = '<div class="tpl-head"><h2>背景テンプレート</h2>' +
+      '<button type="button" class="tpl-gear" id="tplManageBtn" aria-label="テンプレートの追加・削除（管理）" title="テンプレートの追加・削除（管理）">⚙</button></div>' +
+      '<div class="muted">クラウドで運営みんなと共有している背景画像のテンプレートです。選ぶと、この大会の背景にコピーされてプレビューにすぐ反映されます（あとでテンプレートを削除しても、この大会の背景は消えません）。テンプレートの追加・削除は右上の歯車（⚙）からできます。</div>' +
+      '<div id="tplStatus" style="margin-top:10px;">' + bgTemplateState.statusHtml + '</div>' +
+      '<div id="tplList"></div>' +
+      '<div class="actions"><button class="btn" id="tplClose">閉じる</button></div>';
+  }
+  openModal(html);
+  document.getElementById('tplClose').addEventListener('click', closeModal);
+  if(manage){
+    document.getElementById('tplBackTop').addEventListener('click', showBgTemplateSelect);
+    document.getElementById('tplBack').addEventListener('click', showBgTemplateSelect);
+    document.getElementById('tplFile').addEventListener('change', function(e){
+      var file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if(file) addBgTemplate(file);
+    });
+  }else{
+    document.getElementById('tplManageBtn').addEventListener('click', showBgTemplateManage);
+  }
+  renderBgTemplateItems();
+  bindTplRetry();
+}
+function bindTplRetry(){
+  var r = document.getElementById('tplRetry');
+  if(r) r.addEventListener('click', function(){ loadBgTemplates(); });
+}
+function setTplStatus(html, kind){
+  if(bgTemplateState){
+    bgTemplateState.statusHtml = html;
+    bgTemplateState.statusKind = kind || 'custom';
+  }
   var el = document.getElementById('tplStatus');
-  if(el) el.innerHTML = html;
+  if(el){
+    el.innerHTML = html;
+    bindTplRetry();
+  }
+}
+/* 一覧取得済みの通常表示（成功通知＋空一覧の案内）。画面切り替え時は、
+   空一覧の案内文だけを現在の画面に合わせて出し直す */
+function refreshBgTemplateReadyStatus(){
+  if(!bgTemplateState || bgTemplateState.loadState !== 'ready' || bgTemplateState.statusKind !== 'ready') return;
+  var notice = bgTemplateState.notice;
+  if(!bgTemplateState.rows.length){
+    var empty = bgTemplateState.mode === 'manage'
+      ? 'まだテンプレートがありません。下の「画像を選んで追加」から登録できます。'
+      : 'まだテンプレートがありません。右上の歯車（⚙）から登録できます。';
+    setTplStatus((notice ? '<div class="notice">' + esc(notice) + '</div>' : '') +
+      '<div class="muted">' + empty + '</div>', 'ready');
+  }else{
+    setTplStatus(notice ? '<div class="notice" style="margin-bottom:0;">' + esc(notice) + '</div>' : '', 'ready');
+  }
 }
 function loadBgTemplates(notice){
+  if(!bgTemplateState) return;
+  bgTemplateState.loadState = 'loading';
   setTplStatus('<div class="muted">読み込み中…</div>');
-  var listEl = document.getElementById('tplList');
-  if(listEl) listEl.innerHTML = '';
+  renderBgTemplateItems();
   bgTemplateFetch('?select=id,name,image,created_at&order=created_at.asc')
     .then(function(rows){
       if(!bgTemplateState || !document.getElementById('tplList')) return; /* すでに閉じていたら何もしない */
       bgTemplateState.rows = rows || [];
-      renderBgTemplateList(notice);
+      bgTemplateState.loadState = 'ready';
+      bgTemplateState.notice = notice || '';
+      bgTemplateState.statusKind = 'ready';
+      refreshBgTemplateReadyStatus();
+      renderBgTemplateItems();
     })
     .catch(function(){
-      if(!document.getElementById('tplStatus')) return;
+      if(!bgTemplateState || !document.getElementById('tplStatus')) return;
+      bgTemplateState.loadState = 'error';
+      bgTemplateState.notice = '';
       setTplStatus('<div class="error" style="margin-bottom:8px;">テンプレートを取得できませんでした。通信環境を確認してください。テンプレート用のテーブルがまだ作成されていない場合も、この表示になります。</div>' +
         '<div class="row"><button class="btn small" id="tplRetry">再試行</button></div>');
-      var r = document.getElementById('tplRetry');
-      if(r) r.addEventListener('click', function(){ loadBgTemplates(); });
+      renderBgTemplateItems();
     });
 }
-function renderBgTemplateList(notice){
+function renderBgTemplateItems(){
   var listEl = document.getElementById('tplList');
   if(!listEl || !bgTemplateState) return;
-  var rows = bgTemplateState.rows;
-  if(!rows.length){
-    setTplStatus((notice ? '<div class="notice">' + esc(notice) + '</div>' : '') +
-      '<div class="muted">まだテンプレートがありません。下の「画像を選んで追加」から登録できます。</div>');
+  if(bgTemplateState.loadState !== 'ready' || !bgTemplateState.rows.length){
     listEl.innerHTML = '';
     return;
   }
-  setTplStatus(notice ? '<div class="notice" style="margin-bottom:0;">' + esc(notice) + '</div>' : '');
+  var manage = bgTemplateState.mode === 'manage';
   var html = '<div class="tpl-grid">';
-  rows.forEach(function(r){
+  bgTemplateState.rows.forEach(function(r){
     var nm = bgTemplateDisplayName(r);
     /* 保存データが壊れていても属性を壊さないよう、data URL形式のものだけを画像として出す */
     var src = (typeof r.image === 'string' && r.image.indexOf('data:image/') === 0) ? r.image : '';
-    html += '<div class="tpl-item">' +
-      '<img class="tpl-thumb" data-tpl-apply="' + esc(r.id) + '" src="' + src + '" alt="' + esc(nm) + '">' +
-      '<div class="tpl-name">' + esc(nm) + '</div>' +
-      '<div class="row"><button class="btn small primary" data-tpl-apply="' + esc(r.id) + '">この背景にする</button>' +
-      '<button class="btn small danger" data-tpl-delete="' + esc(r.id) + '">削除</button></div></div>';
+    if(manage){
+      /* 管理画面ではサムネイルを押しても背景に適用せず、削除だけができる */
+      html += '<div class="tpl-item">' +
+        '<img class="tpl-thumb tpl-thumb-static" src="' + src + '" alt="' + esc(nm) + '">' +
+        '<div class="tpl-name">' + esc(nm) + '</div>' +
+        '<div class="row"><button class="btn small danger" data-tpl-delete="' + esc(r.id) + '">削除</button></div></div>';
+    }else{
+      html += '<div class="tpl-item">' +
+        '<img class="tpl-thumb" data-tpl-apply="' + esc(r.id) + '" src="' + src + '" alt="' + esc(nm) + '">' +
+        '<div class="tpl-name">' + esc(nm) + '</div>' +
+        '<div class="row"><button class="btn small primary" data-tpl-apply="' + esc(r.id) + '">この背景にする</button></div></div>';
+    }
   });
   html += '</div>';
   listEl.innerHTML = html;
-  listEl.querySelectorAll('[data-tpl-apply]').forEach(function(el){
-    el.addEventListener('click', function(){ applyBgTemplate(el.getAttribute('data-tpl-apply')); });
-  });
-  listEl.querySelectorAll('[data-tpl-delete]').forEach(function(el){
-    el.addEventListener('click', function(){ openBgTemplateDeleteFlow(el.getAttribute('data-tpl-delete')); });
-  });
+  if(manage){
+    listEl.querySelectorAll('[data-tpl-delete]').forEach(function(el){
+      el.addEventListener('click', function(){ openBgTemplateDeleteFlow(el.getAttribute('data-tpl-delete')); });
+    });
+  }else{
+    listEl.querySelectorAll('[data-tpl-apply]').forEach(function(el){
+      el.addEventListener('click', function(){ applyBgTemplate(el.getAttribute('data-tpl-apply')); });
+    });
+  }
+}
+/* 削除フローからは、操作元である管理画面へ戻す。reload=true の場合は一覧を取り直す */
+function returnToBgTemplateManage(notice, reload){
+  if(!bgTemplateState) return;
+  bgTemplateState.mode = 'manage';
+  renderBgTemplateView();
+  if(reload){
+    loadBgTemplates(notice);
+  }else{
+    refreshBgTemplateReadyStatus();
+  }
 }
 /* テンプレートの画像を大会の背景へコピーして適用する（背景アップロードと同じ保存・反映経路） */
 function applyBgTemplate(id){
@@ -3467,6 +3607,8 @@ function addBgTemplate(file){
     }).then(function(){
       if(!document.getElementById('tplList')) return; /* 追加中にモーダルを閉じていたら何もしない */
       if(nameEl) nameEl.value = '';
+      /* 追加後は管理画面に留まり、一覧を取り直して追加分を反映する
+         （続けて追加・削除したり、戻ってすぐ選んだりできるように） */
       loadBgTemplates('テンプレートを追加しました。他の運営も使えるようになります。');
     }).catch(function(){
       setTplStatus('<div class="error" style="margin-bottom:0;">テンプレートの追加に失敗しました。通信環境を確認してください。テンプレート用のテーブルがまだ作成されていない場合も、この表示になります。</div>');
@@ -3481,45 +3623,53 @@ function openBgTemplateDeleteFlow(id){
   var row = null;
   bgTemplateState.rows.forEach(function(r){ if(r.id === id) row = r; });
   if(!row) return;
-  var tid = bgTemplateState.tid;
   var nm = bgTemplateDisplayName(row);
   openModal('<h2>テンプレートを削除しますか？</h2>' +
     '<div class="muted">「' + esc(nm) + '」をクラウドの背景テンプレートから削除します。すでにこの背景を使っている大会の背景は消えません。</div>' +
     '<div class="actions"><button class="btn" id="tplDelCancel1">キャンセル</button>' +
     '<button class="btn danger" id="tplDelNext">削除する</button></div>');
-  document.getElementById('tplDelCancel1').addEventListener('click', function(){ openBgTemplates(tid); });
+  document.getElementById('tplDelCancel1').addEventListener('click', function(){ returnToBgTemplateManage(); });
   document.getElementById('tplDelNext').addEventListener('click', function(){
     openModal('<h2 class="danger-title">本当に削除しますか？</h2>' +
       '<div class="error" style="margin-bottom:0;">このテンプレートはクラウドから完全に削除され、他の運営も使えなくなります。元に戻せません。</div>' +
       '<div class="actions"><button class="btn" id="tplDelCancel2">キャンセル</button>' +
       '<button class="btn danger" id="tplDelOk">完全に削除する</button></div>');
-    document.getElementById('tplDelCancel2').addEventListener('click', function(){ openBgTemplates(tid); });
+    document.getElementById('tplDelCancel2').addEventListener('click', function(){ returnToBgTemplateManage(); });
     document.getElementById('tplDelOk').addEventListener('click', function(){
       bgTemplateFetch('?id=eq.' + encodeURIComponent(id), {method: 'DELETE', headers: {'Prefer': 'return=minimal'}})
-        .then(function(){ openBgTemplates(tid, 'テンプレートを削除しました。'); })
+        .then(function(){ returnToBgTemplateManage('テンプレートを削除しました。', true); })
         .catch(function(){
           openModal('<h2>削除できませんでした</h2>' +
             '<div class="muted">通信環境を確認して、もう一度お試しください。</div>' +
-            '<div class="actions"><button class="btn" id="tplDelErrBack">一覧に戻る</button></div>');
-          document.getElementById('tplDelErrBack').addEventListener('click', function(){ openBgTemplates(tid); });
+            '<div class="actions"><button class="btn" id="tplDelErrBack">管理画面に戻る</button></div>');
+          document.getElementById('tplDelErrBack').addEventListener('click', function(){ returnToBgTemplateManage('', true); });
         });
     });
   });
 }
 
 /* ================= 初期表示 ================= */
-/* 前回表示していた大会の画面が保存されていれば、その大会の画面から再開する
-   （更新ボタンやブラウザの再読み込みでも、開いていた大会のまま復帰できるように）。
-   対象の大会が削除されている・状態が無い・壊れている場合は、従来通りホーム画面を表示する */
+/* 前回表示していた画面が保存されていれば、その画面から再開する
+   （更新ボタンやブラウザの再読み込みでも、開いていた画面のまま復帰できるように）。
+   クラウド大会は必要なデータを再取得し、設定・出力プレビュー等のサブ画面と
+   閲覧/編集モードも復元する。対象が削除されている・状態が無い・壊れている場合は、
+   従来通りホーム画面を表示する（クラウド取得失敗時もホームへフォールバックする）。
+   作成画面・チーム名入力画面は画面自体を復元するが、未保存の入力内容は保持しない */
 (function(){
   var vs = loadViewState();
   var restored = false;
-  if(vs && vs.view === 'cloudList'){ renderCloudList(); restored = true; }
-  else if(vs && vs.view === 'cloud' && vs.cloudId){ openCloudTournament(vs.cloudId); restored = true; }
+  if(vs && vs.view === 'home'){ renderHome(); restored = true; }
+  else if(vs && vs.view === 'create'){ startCreate(); restored = true; }
+  else if(vs && vs.view === 'cloudList'){ renderCloudList(); restored = true; }
+  else if(vs && vs.cloudId && (vs.view === 'cloud' || vs.view === 'settings' || vs.view === 'export' || vs.view === 'entryEdit')){
+    openCloudTournament(vs.cloudId, vs.view, vs.mode);
+    restored = true;
+  }
   else if(vs && vs.tid && findTournament(vs.tid)){
     if(vs.view === 'tournament'){ renderTournament(vs.tid); restored = true; }
     else if(vs.view === 'settings'){ renderSettings(vs.tid); restored = true; }
     else if(vs.view === 'export'){ openExport(vs.tid); restored = true; }
+    else if(vs.view === 'entryEdit'){ startEntryEdit(vs.tid); restored = true; }
   }
   if(!restored) renderHome();
 })();
