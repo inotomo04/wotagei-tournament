@@ -229,6 +229,13 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
 }
 input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 .bg-preview{width:100%; border-radius:10px; border:1px solid var(--line); margin-top:8px;}
+/* 背景テンプレート一覧（モーダル内）: サムネイルを2列グリッドで並べ、タップでも選べる */
+.tpl-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;}
+.tpl-item{border:1px solid var(--line); border-radius:10px; padding:8px; background:var(--bg);}
+.tpl-thumb{width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:6px; display:block; cursor:pointer; background:#000;}
+.tpl-name{font-size:13px; font-weight:700; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.tpl-item .row{margin-top:6px;}
+.tpl-item .row .btn{flex:1;}
 .export-preview{width:100%; border-radius:10px; border:1px solid var(--line); background:#000;}
 /* 出力プレビュー画面: プレビュー画像を画面上部に固定（sticky）し、下の設定カード群を
    スクロールしてもプレビューを見ながら設定変更できるようにする。
@@ -2039,9 +2046,10 @@ function exportTournamentData(tid){
   downloadFallback();
 }
 
-function processBgImage(tid, file, after){
-  var t = findTournament(tid);
-  if(!t) return;
+/* 背景画像ファイル → 保存用 data URL への変換（背景アップロードとテンプレート追加で共通）。
+   横最大1920pxへ縮小してJPEG化する。失敗時は onErr(理由) を呼ぶ
+   （'load': 画像として読み込めない / 'encode': data URL化に失敗） */
+function fileToBgDataURL(file, onOk, onErr){
   var url = URL.createObjectURL(file);
   var img = new Image();
   img.onload = function(){
@@ -2052,17 +2060,37 @@ function processBgImage(tid, file, after){
     cv.width = w; cv.height = h;
     cv.getContext('2d').drawImage(img, 0, 0, w, h);
     URL.revokeObjectURL(url);
+    var dataUrl;
     try{
-      t.settings.bg = cv.toDataURL('image/jpeg', 0.82);
+      dataUrl = cv.toDataURL('image/jpeg', 0.82);
+    }catch(e){
+      if(typeof onErr === 'function') onErr('encode');
+      return;
+    }
+    onOk(dataUrl);
+  };
+  img.onerror = function(){
+    URL.revokeObjectURL(url);
+    if(typeof onErr === 'function') onErr('load');
+  };
+  img.src = url;
+}
+function processBgImage(tid, file, after){
+  var t = findTournament(tid);
+  if(!t) return;
+  fileToBgDataURL(file, function(dataUrl){
+    try{
+      t.settings.bg = dataUrl;
       saveData();
     }catch(e){
       alert('背景画像の保存に失敗しました。画像が大きすぎる可能性があります。');
       return;
     }
     if(typeof after === 'function'){ after(); }else{ renderSettings(tid); }
-  };
-  img.onerror = function(){ URL.revokeObjectURL(url); alert('画像を読み込めませんでした。'); };
-  img.src = url;
+  }, function(reason){
+    if(reason === 'encode') alert('背景画像の保存に失敗しました。画像が大きすぎる可能性があります。');
+    else alert('画像を読み込めませんでした。');
+  });
 }
 
 /* ================= 画像出力（16:9・両側型） ================= */
@@ -2184,9 +2212,10 @@ function renderExportPreview(){
     '<div class="muted">保存のしかた：下の「共有」ボタンからは、写真への保存やAirDropが選べます。共有が使えない場合は、画像を長押しして「写真に追加」を選ぶとカメラロールに保存できます。そのあとAirDropでMacBookに送って投影してください。</div></div>';
   /* 背景画像と解像度は、大会の設定画面ではなくこのプレビュー画面でのみ設定する */
   html += '<div class="card"><h2>出力画像の背景</h2>' +
-    '<div class="muted">背景画像は出力画像専用です。アップロードすると、横最大1920pxに縮小してJPEGで保存されます（容量対策）。変更するとプレビューにすぐ反映され、設定はこの大会の設定として保存されます。</div>' +
+    '<div class="muted">背景画像は出力画像専用です。アップロードすると、横最大1920pxに縮小してJPEGで保存されます（容量対策）。クラウドで運営みんなと共有している背景テンプレートから選ぶこともできます。変更するとプレビューにすぐ反映され、設定はこの大会の設定として保存されます。</div>' +
     (t.settings.bg ? '<img class="bg-preview" src="' + t.settings.bg + '" alt="背景画像プレビュー">' : '<div class="muted" style="margin-top:8px;">背景画像は未設定です（出力画像はダーク背景になります）。</div>') +
     '<div class="row" style="margin-top:10px;"><label class="btn" style="display:inline-block;">背景画像をアップロード<input type="file" id="eBgFile" accept="image/*" style="display:none;"></label>' +
+    '<button class="btn" id="eBgTemplate" type="button">テンプレートから選ぶ</button>' +
     (t.settings.bg ? '<button class="btn danger small" id="eBgDelete">背景を削除</button>' : '') + '</div></div>';
   html += '<div class="card"><h2>出力解像度</h2><div class="seg" id="eResSeg">' +
     '<button type="button" data-res="1920" class="' + (t.settings.resolution === 3840 ? '' : 'selected') + '">1920×1080（標準）</button>' +
@@ -2261,6 +2290,9 @@ function renderExportPreview(){
       renderExportPreview();
     }
   });
+  /* 背景テンプレート（クラウド共有）から選ぶ。選択すると画像がこの大会の背景へ
+     コピーされて即時反映される（実装はクラウド節の openBgTemplates） */
+  document.getElementById('eBgTemplate').addEventListener('click', function(){ openBgTemplates(t.id); });
   /* 出力解像度の切り替え: 大会データへ保存し、プレビュー画像を新しい解像度で生成し直す
      （プレビューの表示サイズは変わらず、保存・共有される画像の大きさだけが変わる） */
   app.querySelectorAll('#eResSeg button').forEach(function(b){
@@ -2897,7 +2929,9 @@ function cloudFetch(path, opts){
   if(opts.headers){ for(var k in opts.headers) headers[k] = opts.headers[k]; }
   var init = { method: opts.method || 'GET', headers: headers };
   if(opts.body !== undefined) init.body = JSON.stringify(opts.body);
-  return fetch(SUPABASE_URL + '/rest/v1/cloud_tournaments' + path, init).then(function(res){
+  /* 既定はクラウド大会テーブル。背景テンプレート等は opts.table で切り替える */
+  var table = opts.table || 'cloud_tournaments';
+  return fetch(SUPABASE_URL + '/rest/v1/' + table + path, init).then(function(res){
     if(!res.ok){
       return res.text().then(function(tx){ throw new Error('クラウド通信エラー (' + res.status + ')'); });
     }
@@ -3299,6 +3333,177 @@ function doCloudDelete(){
       openModal('<h2>削除できませんでした</h2><div class="muted">通信環境を確認して、もう一度お試しください。</div>' +
         '<div class="actions"><button class="btn" onclick="closeModal()">閉じる</button></div>');
     });
+}
+
+/* ================= 背景テンプレート（クラウド共有 / Supabase bg_templates） =================
+   出力画像の背景を、運営みんなで共有するテンプレートとしてクラウドに置く。
+   - テーブル public.bg_templates（id / name / image(data URL) / created_at / updated_at）。
+     通信は cloudFetch をそのまま使い、opts.table で切り替える。テーブルが未作成の間は
+     取得・追加が失敗するが、モーダル内にその旨を表示するだけで画面は壊さない。
+   - 選ぶと画像が大会の settings.bg へ「コピー」される（参照ではない）。
+     そのため、あとでテンプレートを削除しても使用中の大会の背景は消えない。
+   - 一覧はモーダルを開いた時だけ取得する（プレビュー表示のたびには読み込まない）。
+     サムネイル表示と選択時コピーのために画像本体もまとめて取得する方式で、
+     運営規模の件数（数十件程度）では問題にならない想定。
+   - 追加・削除はクラウド共有データ自体の操作であり、大会の編集モードとは独立に扱う
+     （クラウド大会の削除が閲覧モードでも可能なのと同じ方針。削除は2段階警告）。
+     一方、テンプレートをクラウド大会へ「適用」する操作は背景アップロードと同じ扱いで、
+     編集モードでは自動保存に乗り、閲覧モードではセッション内のみの変更になる。 */
+var bgTemplateState = null; /* {tid, rows} 表示中モーダルの対象大会と取得済みテンプレート */
+function bgTemplateFetch(path, opts){
+  opts = opts || {};
+  opts.table = 'bg_templates';
+  return cloudFetch(path, opts);
+}
+function bgTemplateDisplayName(row){
+  return (row && row.name && String(row.name).trim()) ? String(row.name) : '（名前なし）';
+}
+function openBgTemplates(tid, notice){
+  var t = findTournament(tid);
+  if(!t) return;
+  bgTemplateState = {tid: tid, rows: []};
+  openModal('<h2>背景テンプレート</h2>' +
+    '<div class="muted">クラウドで運営みんなと共有している背景画像のテンプレートです。選ぶと、この大会の背景にコピーされてプレビューにすぐ反映されます（あとでテンプレートを削除しても、この大会の背景は消えません）。</div>' +
+    '<div id="tplStatus" style="margin-top:10px;"><div class="muted">読み込み中…</div></div>' +
+    '<div id="tplList"></div>' +
+    '<h2 style="margin-top:18px;">テンプレートを追加</h2>' +
+    '<label class="field"><span>テンプレート名（任意）</span><input type="text" id="tplName" placeholder="例：神戦ロゴ背景"></label>' +
+    '<label class="btn" style="display:inline-block;">画像を選んで追加<input type="file" id="tplFile" accept="image/*" style="display:none;"></label>' +
+    '<div class="muted" style="margin-top:8px;">追加した画像は横最大1920pxに縮小してJPEGでクラウドに保存され、他の運営も使えるようになります。</div>' +
+    '<div class="actions"><button class="btn" id="tplClose">閉じる</button></div>');
+  document.getElementById('tplClose').addEventListener('click', closeModal);
+  document.getElementById('tplFile').addEventListener('change', function(e){
+    var file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if(file) addBgTemplate(file);
+  });
+  loadBgTemplates(notice);
+}
+function setTplStatus(html){
+  var el = document.getElementById('tplStatus');
+  if(el) el.innerHTML = html;
+}
+function loadBgTemplates(notice){
+  setTplStatus('<div class="muted">読み込み中…</div>');
+  var listEl = document.getElementById('tplList');
+  if(listEl) listEl.innerHTML = '';
+  bgTemplateFetch('?select=id,name,image,created_at&order=created_at.asc')
+    .then(function(rows){
+      if(!bgTemplateState || !document.getElementById('tplList')) return; /* すでに閉じていたら何もしない */
+      bgTemplateState.rows = rows || [];
+      renderBgTemplateList(notice);
+    })
+    .catch(function(){
+      if(!document.getElementById('tplStatus')) return;
+      setTplStatus('<div class="error" style="margin-bottom:8px;">テンプレートを取得できませんでした。通信環境を確認してください。テンプレート用のテーブルがまだ作成されていない場合も、この表示になります。</div>' +
+        '<div class="row"><button class="btn small" id="tplRetry">再試行</button></div>');
+      var r = document.getElementById('tplRetry');
+      if(r) r.addEventListener('click', function(){ loadBgTemplates(); });
+    });
+}
+function renderBgTemplateList(notice){
+  var listEl = document.getElementById('tplList');
+  if(!listEl || !bgTemplateState) return;
+  var rows = bgTemplateState.rows;
+  if(!rows.length){
+    setTplStatus((notice ? '<div class="notice">' + esc(notice) + '</div>' : '') +
+      '<div class="muted">まだテンプレートがありません。下の「画像を選んで追加」から登録できます。</div>');
+    listEl.innerHTML = '';
+    return;
+  }
+  setTplStatus(notice ? '<div class="notice" style="margin-bottom:0;">' + esc(notice) + '</div>' : '');
+  var html = '<div class="tpl-grid">';
+  rows.forEach(function(r){
+    var nm = bgTemplateDisplayName(r);
+    /* 保存データが壊れていても属性を壊さないよう、data URL形式のものだけを画像として出す */
+    var src = (typeof r.image === 'string' && r.image.indexOf('data:image/') === 0) ? r.image : '';
+    html += '<div class="tpl-item">' +
+      '<img class="tpl-thumb" data-tpl-apply="' + esc(r.id) + '" src="' + src + '" alt="' + esc(nm) + '">' +
+      '<div class="tpl-name">' + esc(nm) + '</div>' +
+      '<div class="row"><button class="btn small primary" data-tpl-apply="' + esc(r.id) + '">この背景にする</button>' +
+      '<button class="btn small danger" data-tpl-delete="' + esc(r.id) + '">削除</button></div></div>';
+  });
+  html += '</div>';
+  listEl.innerHTML = html;
+  listEl.querySelectorAll('[data-tpl-apply]').forEach(function(el){
+    el.addEventListener('click', function(){ applyBgTemplate(el.getAttribute('data-tpl-apply')); });
+  });
+  listEl.querySelectorAll('[data-tpl-delete]').forEach(function(el){
+    el.addEventListener('click', function(){ openBgTemplateDeleteFlow(el.getAttribute('data-tpl-delete')); });
+  });
+}
+/* テンプレートの画像を大会の背景へコピーして適用する（背景アップロードと同じ保存・反映経路） */
+function applyBgTemplate(id){
+  if(!bgTemplateState) return;
+  var row = null;
+  bgTemplateState.rows.forEach(function(r){ if(r.id === id) row = r; });
+  var t = findTournament(bgTemplateState.tid);
+  if(!row || !t || typeof row.image !== 'string' || !row.image) return;
+  try{
+    t.settings.bg = row.image;
+    saveData();
+  }catch(e){
+    alert('背景画像の保存に失敗しました。画像が大きすぎる可能性があります。');
+    return;
+  }
+  closeModal();
+  loadBgImage(t).then(function(img){
+    if(!exportState || exportState.tid !== t.id) return;
+    exportState.bgImg = img;
+    renderExportPreview();
+  });
+}
+function addBgTemplate(file){
+  var nameEl = document.getElementById('tplName');
+  var name = nameEl ? nameEl.value.trim() : '';
+  setTplStatus('<div class="muted">テンプレートを追加中…</div>');
+  /* 画像処理は背景アップロードと同一（横最大1920px縮小・JPEG化） */
+  fileToBgDataURL(file, function(dataUrl){
+    bgTemplateFetch('', {
+      method: 'POST',
+      headers: {'Prefer': 'return=representation'},
+      body: {name: name || null, image: dataUrl, updated_at: new Date().toISOString()}
+    }).then(function(){
+      if(!document.getElementById('tplList')) return; /* 追加中にモーダルを閉じていたら何もしない */
+      if(nameEl) nameEl.value = '';
+      loadBgTemplates('テンプレートを追加しました。他の運営も使えるようになります。');
+    }).catch(function(){
+      setTplStatus('<div class="error" style="margin-bottom:0;">テンプレートの追加に失敗しました。通信環境を確認してください。テンプレート用のテーブルがまだ作成されていない場合も、この表示になります。</div>');
+    });
+  }, function(){
+    setTplStatus('<div class="error" style="margin-bottom:0;">画像を読み込めませんでした。</div>');
+  });
+}
+/* テンプレートの削除（クラウド共有データのため、クラウド大会の削除と同じ2段階警告） */
+function openBgTemplateDeleteFlow(id){
+  if(!bgTemplateState) return;
+  var row = null;
+  bgTemplateState.rows.forEach(function(r){ if(r.id === id) row = r; });
+  if(!row) return;
+  var tid = bgTemplateState.tid;
+  var nm = bgTemplateDisplayName(row);
+  openModal('<h2>テンプレートを削除しますか？</h2>' +
+    '<div class="muted">「' + esc(nm) + '」をクラウドの背景テンプレートから削除します。すでにこの背景を使っている大会の背景は消えません。</div>' +
+    '<div class="actions"><button class="btn" id="tplDelCancel1">キャンセル</button>' +
+    '<button class="btn danger" id="tplDelNext">削除する</button></div>');
+  document.getElementById('tplDelCancel1').addEventListener('click', function(){ openBgTemplates(tid); });
+  document.getElementById('tplDelNext').addEventListener('click', function(){
+    openModal('<h2 class="danger-title">本当に削除しますか？</h2>' +
+      '<div class="error" style="margin-bottom:0;">このテンプレートはクラウドから完全に削除され、他の運営も使えなくなります。元に戻せません。</div>' +
+      '<div class="actions"><button class="btn" id="tplDelCancel2">キャンセル</button>' +
+      '<button class="btn danger" id="tplDelOk">完全に削除する</button></div>');
+    document.getElementById('tplDelCancel2').addEventListener('click', function(){ openBgTemplates(tid); });
+    document.getElementById('tplDelOk').addEventListener('click', function(){
+      bgTemplateFetch('?id=eq.' + encodeURIComponent(id), {method: 'DELETE', headers: {'Prefer': 'return=minimal'}})
+        .then(function(){ openBgTemplates(tid, 'テンプレートを削除しました。'); })
+        .catch(function(){
+          openModal('<h2>削除できませんでした</h2>' +
+            '<div class="muted">通信環境を確認して、もう一度お試しください。</div>' +
+            '<div class="actions"><button class="btn" id="tplDelErrBack">一覧に戻る</button></div>');
+          document.getElementById('tplDelErrBack').addEventListener('click', function(){ openBgTemplates(tid); });
+        });
+    });
+  });
 }
 
 /* ================= 初期表示 ================= */
