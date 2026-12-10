@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>ヲタ芸トーナメント管理</title>
+<!-- 出力画像のチーム名・優勝表示に使う筆フォント（Yuji Syuku）を Google Fonts から読み込む。
+     読み込めない環境（オフライン等）では、Canvas 側のフォントスタックで従来の端末フォントに代替する -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Yuji+Syuku&display=swap" rel="stylesheet">
 <script>
 /* スクロール位置の復元は初回描画より前に無効化する（再読み込み時にブラウザが復元した
    スクロール位置のまま描画し、先頭カードがstickyヘッダーの下に潜るのを防ぐ）。
@@ -1772,16 +1777,13 @@ function renderSettings(tid){
   saveViewState('settings', tid);
   currentTournamentId = tid;
   setTitle('設定：' + t.name);
-  /* 背景画像のアップロード等で設定画面が再描画されても、入力中の大会名や構造の選択が消えないよう下書きを保持する */
+  /* 設定画面が再描画されても、入力中の大会名や構造の選択が消えないよう下書きを保持する。
+     背景画像・暗幕・出力解像度の設定は画像出力プレビュー画面でのみ扱うため、ここには含めない */
   settingsState = {
     tid: tid,
     name: (settingsState && settingsState.tid === tid && typeof settingsState.name === 'string') ? settingsState.name : t.name,
     round1Count: (settingsState && settingsState.tid === tid && typeof settingsState.round1Count === 'number') ? settingsState.round1Count : t.round1Count,
-    term: t.term,
-    resolution: t.settings.resolution || 1920,
-    overlay: (typeof t.settings.overlay === 'number') ? t.settings.overlay : 0.55,
-    overlayColor: (t.settings.overlayColor === 'white') ? 'white' : 'black',
-    overlayLocked: !!t.settings.overlayLocked
+    term: t.term
   };
   var html = '<div class="card"><h2>大会の設定</h2>' +
     '<label class="field"><span>大会名</span><input type="text" id="sName" value="' + esc(settingsState.name) + '"></label>' +
@@ -1790,27 +1792,6 @@ function renderSettings(tid){
     '<div class="seg" id="sTermSeg">' +
       '<button type="button" data-term="参加者" class="' + (settingsState.term === '参加者' ? 'selected' : '') + '">参加者</button>' +
       '<button type="button" data-term="チーム" class="' + (settingsState.term === 'チーム' ? 'selected' : '') + '">チーム</button></div></div>';
-  html += '<div class="card"><h2>出力画像の背景</h2>' +
-    '<div class="muted">背景画像は出力画像専用です。アップロードすると、横最大1920pxに縮小してJPEGで保存されます（容量対策）。</div>' +
-    (t.settings.bg ? '<img class="bg-preview" src="' + t.settings.bg + '" alt="背景画像プレビュー">' : '<div class="muted" style="margin-top:8px;">背景画像は未設定です（出力画像はダーク背景になります）。</div>') +
-    '<div class="row" style="margin-top:10px;"><label class="btn" style="display:inline-block;">背景画像をアップロード<input type="file" id="sBgFile" accept="image/*" style="display:none;"></label>' +
-    (t.settings.bg ? '<button class="btn danger small" id="sBgDelete">背景を削除</button>' : '') + '</div>' +
-    '<label class="field" style="margin-top:14px;"><span>背景の暗幕の濃さ：<span id="sOverlayVal">' + Math.round(settingsState.overlay * 100) + '%</span>（文字を読みやすくします）</span>' +
-    '<input type="range" id="sOverlay" min="0" max="90" step="5" value="' + Math.round(settingsState.overlay * 100) + '"' + (settingsState.overlayLocked ? ' disabled' : '') + '></label>' +
-    '<label class="field" style="margin-top:14px;"><span>背景の暗幕の色</span></label>' +
-    '<div class="seg" id="sOvColorSeg">' +
-      '<button type="button" data-ovc="black" ' + (settingsState.overlayLocked ? 'disabled ' : '') + 'class="' + (settingsState.overlayColor === 'black' ? 'selected' : '') + '">黒透過</button>' +
-      '<button type="button" data-ovc="white" ' + (settingsState.overlayLocked ? 'disabled ' : '') + 'class="' + (settingsState.overlayColor === 'white' ? 'selected' : '') + '">白透過</button></div>' +
-    '<div class="muted" style="margin-top:8px;">白透過にすると、黒いラインや枠が見えやすくなります。出力プレビュー画面でも切り替えられます。</div>' +
-    (settingsState.overlayLocked
-      ? '<div class="muted" style="margin-top:10px;">暗幕の設定はロックされています。色・濃さは変更できません。</div>' +
-        '<div class="row" style="margin-top:10px;"><button type="button" class="btn lock-btn is-locked" id="sOvUnlock">🔒 ロックを解除</button></div>'
-      : '<div class="row" style="margin-top:10px;"><button type="button" class="btn lock-btn is-unlocked" id="sOvLock">🔓 暗幕の設定をロック</button></div>') +
-    '</div>';
-  html += '<div class="card"><h2>出力解像度</h2><div class="seg" id="sResSeg">' +
-    '<button type="button" data-res="1920" class="' + (settingsState.resolution === 1920 ? 'selected' : '') + '">1920×1080（標準）</button>' +
-    '<button type="button" data-res="3840" class="' + (settingsState.resolution === 3840 ? 'selected' : '') + '">3840×2160（4K）</button></div>' +
-    '<div class="muted" style="margin-top:8px;">プロジェクター投影には標準（1920×1080）で十分です。拡大表示したい場合は4Kを選んでください。</div></div>';
   html += '<div class="card"><h2>トーナメント表の構造<button type="button" class="help-btn" id="sStructureHelp" aria-label="表の構造の変更についての説明">？</button></h2>' +
     '<label class="field"><span>1回戦の' + esc(t.term) + '数</span></label>' +
     '<div class="count-picker" id="sCountPicker">' +
@@ -1850,51 +1831,6 @@ function renderSettings(tid){
       app.querySelectorAll('#sTermSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
     });
   });
-  app.querySelectorAll('#sResSeg button').forEach(function(b){
-    b.addEventListener('click', function(){
-      settingsState.resolution = Number(b.getAttribute('data-res'));
-      app.querySelectorAll('#sResSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
-    });
-  });
-  var ov = document.getElementById('sOverlay');
-  ov.addEventListener('input', function(){
-    settingsState.overlay = Number(ov.value) / 100;
-    document.getElementById('sOverlayVal').textContent = ov.value + '%';
-  });
-  app.querySelectorAll('#sOvColorSeg button').forEach(function(b){
-    b.addEventListener('click', function(){
-      settingsState.overlayColor = b.getAttribute('data-ovc');
-      app.querySelectorAll('#sOvColorSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
-    });
-  });
-  /* 暗幕のロック切り替えは即時反映する（プレビュー画面と同じ挙動）。
-     ロック時は、編集中の色・濃さの下書きも一緒に保存してからロックする */
-  var sOvLockBtn = document.getElementById('sOvLock');
-  if(sOvLockBtn) sOvLockBtn.addEventListener('click', function(){
-    t.settings.overlay = settingsState.overlay;
-    t.settings.overlayColor = settingsState.overlayColor;
-    t.settings.overlayLocked = true;
-    saveData();
-    saveCloudSettingsNow(t);
-    renderSettings(t.id);
-  });
-  var sOvUnlockBtn = document.getElementById('sOvUnlock');
-  if(sOvUnlockBtn) sOvUnlockBtn.addEventListener('click', function(){
-    t.settings.overlayLocked = false;
-    saveData();
-    saveCloudSettingsNow(t);
-    renderSettings(t.id);
-  });
-  document.getElementById('sBgFile').addEventListener('change', function(e){
-    var file = e.target.files && e.target.files[0];
-    if(file) processBgImage(t.id, file);
-  });
-  var del = document.getElementById('sBgDelete');
-  if(del) del.addEventListener('click', function(){
-    if(confirm('背景画像を削除しますか？')){
-      t.settings.bg = null; saveData(); renderSettings(t.id);
-    }
-  });
   document.getElementById('sExport').addEventListener('click', function(){ exportTournamentData(t.id); });
   var upBtn = document.getElementById('sCloudUpload');
   if(upBtn) upBtn.addEventListener('click', function(){ uploadTournamentToCloud(t.id); });
@@ -1932,14 +1868,11 @@ function renderSettings(tid){
     renderTournament(t.id);
   });
 }
-/* 設定項目（大会名・表記・解像度・暗幕）を大会データへ反映する */
+/* 設定項目（大会名・表記）を大会データへ反映する。
+   背景画像・暗幕・出力解像度は画像出力プレビュー画面でのみ変更するため、ここでは触らない */
 function applySettings(t, newName){
   t.name = newName;
   t.term = settingsState.term;
-  t.settings.resolution = settingsState.resolution;
-  t.settings.overlay = settingsState.overlay;
-  t.settings.overlayColor = settingsState.overlayColor;
-  t.settings.overlayLocked = !!settingsState.overlayLocked;
 }
 /* ================= 表の構造変更（2段階確認） =================
    1回戦の参加数が変わると既存の表の内容は引き継げないため、全て削除して
@@ -2007,7 +1940,7 @@ function exportTournamentData(tid){
   downloadFallback();
 }
 
-function processBgImage(tid, file){
+function processBgImage(tid, file, after){
   var t = findTournament(tid);
   if(!t) return;
   var url = URL.createObjectURL(file);
@@ -2027,7 +1960,7 @@ function processBgImage(tid, file){
       alert('背景画像の保存に失敗しました。画像が大きすぎる可能性があります。');
       return;
     }
-    renderSettings(tid);
+    if(typeof after === 'function'){ after(); }else{ renderSettings(tid); }
   };
   img.onerror = function(){ URL.revokeObjectURL(url); alert('画像を読み込めませんでした。'); };
   img.src = url;
@@ -2061,11 +1994,69 @@ function ensureLayout(t){
   if(typeof L.locked !== 'boolean') L.locked = false;
   return L;
 }
+/* 出力画像の筆フォント（Yuji Syuku / Google Fonts）の読み込み待ち。
+   実際に使う文字列（全チーム名＋「優勝」）を指定して document.fonts.load を呼ぶことで、
+   必要なグリフが揃ってから描画でき、出力画像に Web フォントが当たる。
+   - 読み込みに成功したら brushFontReady を立て、表示中のプレビューがあれば描き直す
+     （タイムアウト後に裏で読み込みが完了した場合も、プレビューへ自動で反映する）。
+   - 失敗・タイムアウト・Font Loading API 非対応の場合は false で解決し、
+     従来の端末フォントスタックで代替表示する。オフラインでも出力が止まらないよう、
+     待機は最大 BRUSH_FONT_WAIT_MS まで。 */
+var BRUSH_FONT_WAIT_MS = 1500;
+var brushFontReady = false;
+var brushFontPromise = null;
+function brushSampleText(t){
+  var s = '優勝';
+  if(t && t.entrants){
+    t.entrants.forEach(function(e){ if(e && e.name) s += e.name; });
+  }
+  return s;
+}
+function ensureBrushFont(t){
+  if(brushFontReady) return Promise.resolve(true);
+  if(brushFontPromise) return brushFontPromise;
+  if(typeof document === 'undefined' || !document.fonts || typeof document.fonts.load !== 'function'){
+    return Promise.resolve(false);
+  }
+  var loadPromise;
+  try{
+    loadPromise = document.fonts.load('40px "Yuji Syuku"', brushSampleText(t)).then(function(){
+      var ok = true;
+      try{ if(typeof document.fonts.check === 'function') ok = document.fonts.check('40px "Yuji Syuku"'); }catch(e){ ok = true; }
+      if(ok){
+        brushFontReady = true;
+        /* 読み込み完了時点でプレビュー表示中なら、フォントを当てて描き直す */
+        if(exportState && document.getElementById('exportImg')){ try{ refreshExportImage(); }catch(e){} }
+      }
+      return ok;
+    }, function(){ return false; });
+  }catch(e){
+    return Promise.resolve(false);
+  }
+  brushFontPromise = Promise.race([
+    loadPromise,
+    new Promise(function(res){ setTimeout(function(){ res(false); }, BRUSH_FONT_WAIT_MS); })
+  ]).then(function(ok){
+    brushFontPromise = null; /* 失敗・タイムアウト時は次回に再試行できるようにする */
+    return !!(ok || brushFontReady);
+  });
+  return brushFontPromise;
+}
+/* プレビュー表示中にフォントがまだなら読み込みを開始し、揃ったら画像だけを描き直す */
+function kickBrushFont(t){
+  if(brushFontReady) return;
+  ensureBrushFont(t).then(function(ok){
+    if(ok && exportState && exportState.tid === t.id && document.getElementById('exportImg')){
+      refreshExportImage();
+    }
+  });
+}
 async function openExport(tid){
   var t = findTournament(tid);
   if(!t) return;
   ensureLayout(t);
   var bgImg = await loadBgImage(t);
+  await ensureBrushFont(t); /* 筆フォントの読み込みを待ってから描く（失敗しても代替フォントで進む） */
   exportState = { tid: tid, bgImg: bgImg, canvas: null, dataURL: null };
   renderExportPreview();
 }
@@ -2079,10 +2070,21 @@ function renderExportPreview(){
   var canvas = buildExportCanvas(t, exportState.bgImg);
   exportState.canvas = canvas;
   exportState.dataURL = canvas.toDataURL('image/png');
+  kickBrushFont(t); /* 筆フォントがまだ読み込めていなければ、揃った時点で画像を描き直す */
   setTitle('画像出力：' + t.name);
   var html = '<div class="card"><h2>出力画像プレビュー（16:9）</h2>' +
     '<img class="export-preview" id="exportImg" src="' + exportState.dataURL + '" alt="トーナメント表の出力画像">' +
     '<div class="muted" style="margin-top:10px;">保存のしかた：下の「共有」ボタンからは、写真への保存やAirDropが選べます。共有が使えない場合は、画像を長押しして「写真に追加」を選ぶとカメラロールに保存できます。そのあとAirDropでMacBookに送って投影してください。</div></div>';
+  /* 背景画像と解像度は、大会の設定画面ではなくこのプレビュー画面でのみ設定する */
+  html += '<div class="card"><h2>出力画像の背景</h2>' +
+    '<div class="muted">背景画像は出力画像専用です。アップロードすると、横最大1920pxに縮小してJPEGで保存されます（容量対策）。変更するとプレビューにすぐ反映され、設定はこの大会の設定として保存されます。</div>' +
+    (t.settings.bg ? '<img class="bg-preview" src="' + t.settings.bg + '" alt="背景画像プレビュー">' : '<div class="muted" style="margin-top:8px;">背景画像は未設定です（出力画像はダーク背景になります）。</div>') +
+    '<div class="row" style="margin-top:10px;"><label class="btn" style="display:inline-block;">背景画像をアップロード<input type="file" id="eBgFile" accept="image/*" style="display:none;"></label>' +
+    (t.settings.bg ? '<button class="btn danger small" id="eBgDelete">背景を削除</button>' : '') + '</div></div>';
+  html += '<div class="card"><h2>出力解像度</h2><div class="seg" id="eResSeg">' +
+    '<button type="button" data-res="1920" class="' + (t.settings.resolution === 3840 ? '' : 'selected') + '">1920×1080（標準）</button>' +
+    '<button type="button" data-res="3840" class="' + (t.settings.resolution === 3840 ? 'selected' : '') + '">3840×2160（4K）</button></div>' +
+    '<div class="muted" style="margin-top:8px;">保存・共有される画像の大きさです。プレビュー画面の表示サイズは変わりません。プロジェクター投影には標準（1920×1080）で十分です。拡大表示したい場合は4Kを選んでください。</div></div>';
   html += '<div class="card"><h2>暗幕の色</h2>' +
     '<div class="muted">背景画像の上に敷く暗幕の色と濃さです。黒透過だと黒いラインが見えにくくなることがあるので、背景画像に合わせて切り替えてください。色の切り替えも濃さの調整もプレビューにすぐ反映され、実際の出力画像にも使われます。設定はこの大会の設定として保存されます。</div>' +
     '<div class="seg" id="ovColorSeg" style="margin-top:10px;">' +
@@ -2130,6 +2132,35 @@ function renderExportPreview(){
       }
       alert('この端末では共有が使えません。画像を長押しして保存してください。');
     }catch(e){ /* ユーザーが共有をキャンセルした場合などは何もしない */ }
+  });
+  /* 背景画像のアップロード/削除: 処理は従来の設定画面と同じ（1920px縮小・JPEG化・大会ごとに保存）。
+     保存できたら背景を読み直してプレビュー全体を描き直し、即座に反映する */
+  document.getElementById('eBgFile').addEventListener('change', function(e){
+    var file = e.target.files && e.target.files[0];
+    if(file) processBgImage(t.id, file, function(){
+      loadBgImage(t).then(function(img){
+        if(!exportState || exportState.tid !== t.id) return;
+        exportState.bgImg = img;
+        renderExportPreview();
+      });
+    });
+  });
+  var eBgDel = document.getElementById('eBgDelete');
+  if(eBgDel) eBgDel.addEventListener('click', function(){
+    if(confirm('背景画像を削除しますか？')){
+      t.settings.bg = null; saveData();
+      exportState.bgImg = null;
+      renderExportPreview();
+    }
+  });
+  /* 出力解像度の切り替え: 大会データへ保存し、プレビュー画像を新しい解像度で生成し直す
+     （プレビューの表示サイズは変わらず、保存・共有される画像の大きさだけが変わる） */
+  app.querySelectorAll('#eResSeg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      t.settings.resolution = Number(b.getAttribute('data-res'));
+      app.querySelectorAll('#eResSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
+      refreshExportImage();
+    });
   });
   /* 暗幕の設定（色トグル・濃さスライダー・ロック）: 配置のロックとは独立。
      ロック中は色・濃さを変更できず、解除ボタンだけを有効にする（配置ロック中でも切り替え可） */
@@ -2226,6 +2257,7 @@ function refreshExportImage(){
   var vals = document.getElementById('layoutVals');
   if(vals) vals.textContent = 'X: ' + L.dx + ' ／ Y: ' + L.dy + ' ／ 拡大率: ' + Math.round(L.scale * 100) + '%';
   saveData();
+  kickBrushFont(t); /* 筆フォントがまだ読み込めていなければ、揃った時点で画像を描き直す */
 }
 function buildExportCanvas(t, bgImg){
   var W = (t.settings.resolution === 3840) ? 3840 : 1920;
@@ -2246,6 +2278,9 @@ function buildExportCanvas(t, bgImg){
        配置変換（移動・拡縮）の中で描く（下の drawOverlayPanel 参照） */
   }
   /* 大会名・日程・優勝者は画像に表示しない（仕様）。トーナメント表そのものだけを描く */
+  /* 筆フォント: 先頭の Yuji Syuku は Google Fonts から読み込む Web フォント（head の link）。
+     読み込めなかった場合は後続の端末フォントで代替する。ウェイトはノーマル（400）で描き、
+     合成ボールド等の太字化はしない（ユーザーの決定） */
   var BRUSH_FONT = '"Yuji Syuku","Kaisei Decol","Kaiti SC","STKaiti","YuKyokasho","Hiragino Mincho ProN",serif';
   /* 配置調整（プレビューで保存された X/Y/拡大率）を背景に対して適用する */
   var L = (t.settings.layout && typeof t.settings.layout === 'object') ? t.settings.layout : {dx:0, dy:0, scale:1};
@@ -2508,7 +2543,7 @@ function buildExportCanvas(t, bgImg){
      文字色はポイント・ボーナスと同じ扱いにし、暗幕パネルが暗いときは白、
      白透過のときは濃色にして、どちらの背景でも読めるようにする。
      赤線は優勝が決まると縦線を通って文字の下まで届く（見せ方は従来通り） */
-  ctx.font = '700 ' + CHAMP_PX + 'px ' + BRUSH_FONT;
+  ctx.font = '400 ' + CHAMP_PX + 'px ' + BRUSH_FONT;
   ctx.fillStyle = lightPanel ? '#141414' : '#ffffff';
   ctx.shadowColor = lightPanel ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
@@ -2529,7 +2564,7 @@ function buildExportCanvas(t, bgImg){
     ctx.fill(); ctx.stroke();
     /* チーム名（中央寄せ・黒・筆文字風フォント） */
     ctx.fillStyle = '#111111';
-    ctx.font = '700 ' + namePx + 'px ' + BRUSH_FONT;
+    ctx.font = '400 ' + namePx + 'px ' + BRUSH_FONT;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(truncateText(ctx, entrantName(t, pid), FRAME_W - 24), x + FRAME_W / 2, f.y + 1);
     /* ボーナス: 出力時点の現在所持数を、枠のさらに外側（端側）に表示する。0個も表示。
