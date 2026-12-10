@@ -2080,10 +2080,11 @@ function buildExportCanvas(t, bgImg){
      - チーム名の枠は両端に1チーム1つだけ。途中ラウンドは枠を描かず、ラインだけで表現する。
      - 各試合は「合流点」を持ち、2本のラインが直角ステップ（水平→垂直→水平）で合流する。
        合流点のYは、2つの到来ラインのY（枠のY／前試合の合流点Y）の平均で決める。
-     - 赤線ルール: 到来ラインは「合流する手前の角（エルボー＝最後の水平区間の開始角）」で2つに分ける。
-       始点→角は、その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
+     - 赤線ルール（区間単位）: 到来ラインは「水平区間（始点→角）」「垂直区間（角→合流点）」
+       「合流点へ入る最後の水平区間」の3つに分けて描く。角は水平区間が垂直に折れる点。
+       水平区間は、その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
        前の試合に勝って勝ち上がってきたチームの赤は、そのまま次の対戦の角まで伸びる。
-       角→合流点は、その対戦に勝ったチームだけが赤（敗者は黒に戻る）。
+       垂直区間と合流点への最後の水平区間は、その対戦に勝ったチームだけが赤（敗者は黒）。
        優勝が決まったら、決勝の合流点から王冠までの縦線も赤になる。 */
   var top = 110, bottom = 1035, areaH = bottom - top;
   var centerX = DW / 2, centerY = (top + bottom) / 2;
@@ -2201,8 +2202,9 @@ function buildExportCanvas(t, bgImg){
 
   /* ===== ライン描画 =====
      各試合について、2本の到来ラインを合流点へ直角ステップで引く。
-     ポイントは、そのラインが合流する手前の角（エルボー）の近くに小さく表示する。
-     赤線は角（エルボー）で区切って2回に分けて引く（コメント冒頭の赤線ルール参照） */
+     ポイントは、そのラインの角（エルボー）の近くに小さく表示する。
+     赤線は区間ごとに分けて引く（コメント冒頭の赤線ルール参照）:
+     水平区間（始点→角）／垂直区間（角→合流点の高さ）／合流点へ入る最後の水平区間 */
   function drawInLine(m, src){
     var dj = junction[m.id];
     var sx, sy, sideSign, participant, toCornerRed;
@@ -2226,15 +2228,21 @@ function buildExportCanvas(t, bgImg){
     }
     var elbowX = sx + (dj.x - sx) / 2;
     ctx.lineWidth = 3;
-    /* 始点→角（エルボー） */
+    /* 水平区間（始点→角）: その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
+       勝ち上がってきたチームは次の対戦が未決着でも角まで赤い（toCornerRed の判定どおり） */
     ctx.strokeStyle = toCornerRed ? '#d90000' : '#141414';
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(elbowX, sy);
+    ctx.stroke();
+    /* 垂直区間（角→合流点の高さ）と、合流点へ入る最後の水平区間:
+       その対戦に勝ったチームの側だけ赤。敗者は角から先が黒に戻る */
+    var wonThisLine = participant != null && winner === participant;
+    ctx.strokeStyle = wonThisLine ? '#d90000' : '#141414';
+    ctx.beginPath();
+    ctx.moveTo(elbowX, sy);
     ctx.lineTo(elbowX, dj.y);
     ctx.stroke();
-    /* 角→合流点: その対戦に勝ったチームだけが赤（敗者は黒に戻る） */
-    ctx.strokeStyle = (participant != null && winner === participant) ? '#d90000' : '#141414';
     ctx.beginPath();
     ctx.moveTo(elbowX, dj.y);
     ctx.lineTo(dj.x, dj.y);
