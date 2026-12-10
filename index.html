@@ -212,7 +212,7 @@ input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 </style>
 </head>
 <body>
-<header><button id="btnHome" class="home-btn" type="button" aria-label="ホームに戻る"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></button><h1 id="headerTitle">ヲタ芸トーナメント管理</h1><button id="btnReload" class="reload-btn" type="button" aria-label="画面を更新"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></button></header>
+<header><button id="btnHome" class="home-btn" type="button" aria-label="ホームに戻る"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></button><button id="btnBack" class="home-btn" type="button" aria-label="前の画面にもどる" style="display:none;"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button><h1 id="headerTitle">ヲタ芸トーナメント管理</h1><button id="btnReload" class="reload-btn" type="button" aria-label="画面を更新"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg></button></header>
 <main id="app"></main>
 <div id="modalRoot"></div>
 <footer>データはこのブラウザに保存されます（localStorage）。</footer>
@@ -610,6 +610,90 @@ var DB = loadData();
 /* ================= 表示状態の保存（再読み込み時の画面復元用） ================= */
 /* データ保存キーとは別に、現在表示中の画面だけを保存する。
    更新ボタンやブラウザの再読み込みで、開いていた大会の画面のまま復帰できるようにするため */
+/* ================= 画面遷移の履歴（ヘッダーの「戻る」ボタン用） =================
+   各画面の描画が呼ぶ saveViewState の記述子（view/tid/cloudId）を使って履歴を積む。
+   - 同じ画面の再描画では積まない（記述子が同じなら何もしない）。
+   - ホームは起点なので、ホームへ着いたら履歴はクリアする（ボタンも隠れる）。
+   - 戻る操作で表示した画面は履歴に積み直さない（navBackTarget で到着を判定する。
+     出力プレビューのように描画が非同期な画面でも、到着時の saveViewState で判定できる）。
+   - 履歴はメモリ上のみ。再読み込みで復元された直後は履歴が無いためボタンは出ない。
+   - クラウド大会の設定・出力プレビューは saveViewState がクラウド大会自体へ
+     正規化するため、戻る先はクラウド大会の表画面になる（復元仕様と同じ扱い）。 */
+var navStack = [];
+var navCurrent = null;
+var navBackTarget = null;
+function sameViewDesc(a, b){
+  if(!a || !b) return false;
+  return a.view === b.view && (a.tid || null) === (b.tid || null) && (a.cloudId || null) === (b.cloudId || null);
+}
+function trackNavigation(v){
+  if(!v) return;
+  if(navBackTarget && sameViewDesc(v, navBackTarget)){
+    /* 戻る操作による到着: 積み直さず、現在地だけ合わせる */
+    navCurrent = v;
+    navBackTarget = null;
+    updateBackBtn();
+    return;
+  }
+  navBackTarget = null; /* 戻る到着前に別の画面へ移った場合は保留を取り消す */
+  if(sameViewDesc(v, navCurrent)){ updateBackBtn(); return; }
+  if(v.view === 'home'){
+    /* ホームは起点: 履歴をクリアする */
+    navStack = [];
+    navCurrent = v;
+    updateBackBtn();
+    return;
+  }
+  if(navCurrent) navStack.push(navCurrent);
+  navCurrent = v;
+  updateBackBtn();
+}
+function updateBackBtn(){
+  var btn = document.getElementById('btnBack');
+  if(!btn) return;
+  var show = navStack.length > 0 && !(navCurrent && navCurrent.view === 'home');
+  btn.style.display = show ? '' : 'none';
+}
+/* クラウド大会の編集中に保存待ち（デバウンス中）の変更があれば即座に保存する。
+   ホームボタンと戻るボタンで共用する */
+function flushCloudSaveIfNeeded(){
+  if(typeof cloudSession !== 'undefined' && cloudSession && cloudSession.mode === 'edit' &&
+     (cloudSession.dirty || cloudSession.saveTimer) && typeof doCloudSave === 'function'){
+    doCloudSave();
+  }
+}
+function renderViewDesc(v){
+  if(!v) return;
+  if(v.view === 'home') renderHome();
+  else if(v.view === 'cloudList') renderCloudList();
+  else if(v.view === 'cloud' && v.cloudId) openCloudTournament(v.cloudId);
+  else if(v.view === 'settings') renderSettings(v.tid);
+  else if(v.view === 'export') openExport(v.tid);
+  else renderTournament(v.tid);
+}
+function goBack(){
+  /* モーダル（ポップアップ）が開いている間は、画面遷移ではなくモーダルを閉じる */
+  if(typeof modalRoot !== 'undefined' && modalRoot && modalRoot.querySelector('.modal-overlay')){
+    closeModal();
+    return;
+  }
+  /* 削除済みの大会など、戻り先として無効な記述子は読み飛ばす */
+  var target = null;
+  while(navStack.length){
+    var cand = navStack.pop();
+    if((cand.view === 'tournament' || cand.view === 'settings' || cand.view === 'export') && !findTournament(cand.tid)) continue;
+    target = cand;
+    break;
+  }
+  updateBackBtn();
+  if(!target) return;
+  /* クラウド編集中の未保存変更は、ホームボタンと同様に保存してから遷移する */
+  flushCloudSaveIfNeeded();
+  if(target.view === 'home') navStack = []; /* ホームへ戻ったら履歴はそこまでにする */
+  navBackTarget = target;
+  renderViewDesc(target);
+}
+
 var VIEW_KEY = 'wotagei_tournament_view_v1';
 function saveViewState(view, tid){
   try{
@@ -628,6 +712,8 @@ function saveViewState(view, tid){
     }
     localStorage.setItem(VIEW_KEY, JSON.stringify(v));
   }catch(e){}
+  /* 復元用の保存とあわせて、戻るボタン用の履歴にも積む */
+  trackNavigation(v);
 }
 function loadViewState(){
   try{
@@ -680,12 +766,10 @@ document.getElementById('btnReload').addEventListener('click', function(){ locat
 document.getElementById('btnHome').addEventListener('click', function(){
   /* クラウド大会の編集中に保存待ち（デバウンス中）の変更があれば、
      ホームへ戻る前にクラウドへの保存を即座に実行してから遷移する */
-  if(typeof cloudSession !== 'undefined' && cloudSession && cloudSession.mode === 'edit' &&
-     (cloudSession.dirty || cloudSession.saveTimer) && typeof doCloudSave === 'function'){
-    doCloudSave();
-  }
+  flushCloudSaveIfNeeded();
   renderHome();
 });
+document.getElementById('btnBack').addEventListener('click', function(){ goBack(); });
 /* ================= ダブルタップズームの追加抑止（JS側） =================
    iOS WebKit では CSS の touch-action:manipulation だけではダブルタップズームを
    抑えきれず「ほんの少しズームされる」ことがあるため、touchend の間隔でも抑止する。
@@ -1657,7 +1741,8 @@ function renderSettings(tid){
     term: t.term,
     resolution: t.settings.resolution || 1920,
     overlay: (typeof t.settings.overlay === 'number') ? t.settings.overlay : 0.55,
-    overlayColor: (t.settings.overlayColor === 'white') ? 'white' : 'black'
+    overlayColor: (t.settings.overlayColor === 'white') ? 'white' : 'black',
+    overlayLocked: !!t.settings.overlayLocked
   };
   var html = '<div class="card"><h2>大会の設定</h2>' +
     '<label class="field"><span>大会名</span><input type="text" id="sName" value="' + esc(settingsState.name) + '"></label>' +
@@ -1672,12 +1757,17 @@ function renderSettings(tid){
     '<div class="row" style="margin-top:10px;"><label class="btn" style="display:inline-block;">背景画像をアップロード<input type="file" id="sBgFile" accept="image/*" style="display:none;"></label>' +
     (t.settings.bg ? '<button class="btn danger small" id="sBgDelete">背景を削除</button>' : '') + '</div>' +
     '<label class="field" style="margin-top:14px;"><span>背景の暗幕の濃さ：<span id="sOverlayVal">' + Math.round(settingsState.overlay * 100) + '%</span>（文字を読みやすくします）</span>' +
-    '<input type="range" id="sOverlay" min="0" max="90" step="5" value="' + Math.round(settingsState.overlay * 100) + '"></label>' +
+    '<input type="range" id="sOverlay" min="0" max="90" step="5" value="' + Math.round(settingsState.overlay * 100) + '"' + (settingsState.overlayLocked ? ' disabled' : '') + '></label>' +
     '<label class="field" style="margin-top:14px;"><span>背景の暗幕の色</span></label>' +
     '<div class="seg" id="sOvColorSeg">' +
-      '<button type="button" data-ovc="black" class="' + (settingsState.overlayColor === 'black' ? 'selected' : '') + '">黒透過</button>' +
-      '<button type="button" data-ovc="white" class="' + (settingsState.overlayColor === 'white' ? 'selected' : '') + '">白透過</button></div>' +
-    '<div class="muted" style="margin-top:8px;">白透過にすると、黒いラインや枠が見えやすくなります。出力プレビュー画面でも切り替えられます。</div></div>';
+      '<button type="button" data-ovc="black" ' + (settingsState.overlayLocked ? 'disabled ' : '') + 'class="' + (settingsState.overlayColor === 'black' ? 'selected' : '') + '">黒透過</button>' +
+      '<button type="button" data-ovc="white" ' + (settingsState.overlayLocked ? 'disabled ' : '') + 'class="' + (settingsState.overlayColor === 'white' ? 'selected' : '') + '">白透過</button></div>' +
+    '<div class="muted" style="margin-top:8px;">白透過にすると、黒いラインや枠が見えやすくなります。出力プレビュー画面でも切り替えられます。</div>' +
+    (settingsState.overlayLocked
+      ? '<div class="muted" style="margin-top:10px;">暗幕の設定はロックされています。色・濃さは変更できません。</div>' +
+        '<div class="row" style="margin-top:10px;"><button type="button" class="btn" id="sOvUnlock">ロックを解除</button></div>'
+      : '<div class="row" style="margin-top:10px;"><button type="button" class="btn" id="sOvLock">暗幕の設定をロック</button></div>') +
+    '</div>';
   html += '<div class="card"><h2>出力解像度</h2><div class="seg" id="sResSeg">' +
     '<button type="button" data-res="1920" class="' + (settingsState.resolution === 1920 ? 'selected' : '') + '">1920×1080（標準）</button>' +
     '<button type="button" data-res="3840" class="' + (settingsState.resolution === 3840 ? 'selected' : '') + '">3840×2160（4K）</button></div>' +
@@ -1738,6 +1828,22 @@ function renderSettings(tid){
       app.querySelectorAll('#sOvColorSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
     });
   });
+  /* 暗幕のロック切り替えは即時反映する（プレビュー画面と同じ挙動）。
+     ロック時は、編集中の色・濃さの下書きも一緒に保存してからロックする */
+  var sOvLockBtn = document.getElementById('sOvLock');
+  if(sOvLockBtn) sOvLockBtn.addEventListener('click', function(){
+    t.settings.overlay = settingsState.overlay;
+    t.settings.overlayColor = settingsState.overlayColor;
+    t.settings.overlayLocked = true;
+    saveData();
+    renderSettings(t.id);
+  });
+  var sOvUnlockBtn = document.getElementById('sOvUnlock');
+  if(sOvUnlockBtn) sOvUnlockBtn.addEventListener('click', function(){
+    t.settings.overlayLocked = false;
+    saveData();
+    renderSettings(t.id);
+  });
   document.getElementById('sBgFile').addEventListener('change', function(e){
     var file = e.target.files && e.target.files[0];
     if(file) processBgImage(t.id, file);
@@ -1792,6 +1898,7 @@ function applySettings(t, newName){
   t.settings.resolution = settingsState.resolution;
   t.settings.overlay = settingsState.overlay;
   t.settings.overlayColor = settingsState.overlayColor;
+  t.settings.overlayLocked = !!settingsState.overlayLocked;
 }
 /* ================= 表の構造変更（2段階確認） =================
    1回戦の参加数が変わると既存の表の内容は引き継げないため、全て削除して
@@ -1926,6 +2033,8 @@ function renderExportPreview(){
   if(!t) return;
   saveViewState('export', t.id);
   var L = ensureLayout(t);
+  var overlayNow = (typeof t.settings.overlay === 'number') ? t.settings.overlay : 0.55;
+  var ovLocked = !!t.settings.overlayLocked;
   var canvas = buildExportCanvas(t, exportState.bgImg);
   exportState.canvas = canvas;
   exportState.dataURL = canvas.toDataURL('image/png');
@@ -1934,10 +2043,17 @@ function renderExportPreview(){
     '<img class="export-preview" id="exportImg" src="' + exportState.dataURL + '" alt="トーナメント表の出力画像">' +
     '<div class="muted" style="margin-top:10px;">保存のしかた：下の「共有」ボタンからは、写真への保存やAirDropが選べます。共有が使えない場合は、画像を長押しして「写真に追加」を選ぶとカメラロールに保存できます。そのあとAirDropでMacBookに送って投影してください。</div></div>';
   html += '<div class="card"><h2>暗幕の色</h2>' +
-    '<div class="muted">背景画像の上に敷く暗幕の色です。黒透過だと黒いラインが見えにくくなることがあるので、背景画像に合わせて切り替えてください。切り替えるとプレビューにすぐ反映され、実際の出力画像にも使われます。選択はこの大会の設定として保存されます（濃さは設定画面の「背景の暗幕の濃さ」で調整できます）。</div>' +
+    '<div class="muted">背景画像の上に敷く暗幕の色と濃さです。黒透過だと黒いラインが見えにくくなることがあるので、背景画像に合わせて切り替えてください。色の切り替えも濃さの調整もプレビューにすぐ反映され、実際の出力画像にも使われます。設定はこの大会の設定として保存されます。</div>' +
     '<div class="seg" id="ovColorSeg" style="margin-top:10px;">' +
-    '<button type="button" data-ovc="black" class="' + (t.settings.overlayColor === 'white' ? '' : 'selected') + '">黒透過</button>' +
-    '<button type="button" data-ovc="white" class="' + (t.settings.overlayColor === 'white' ? 'selected' : '') + '">白透過</button></div></div>';
+    '<button type="button" data-ovc="black" ' + (ovLocked ? 'disabled ' : '') + 'class="' + (t.settings.overlayColor === 'white' ? '' : 'selected') + '">黒透過</button>' +
+    '<button type="button" data-ovc="white" ' + (ovLocked ? 'disabled ' : '') + 'class="' + (t.settings.overlayColor === 'white' ? 'selected' : '') + '">白透過</button></div>' +
+    '<label class="field" style="margin-top:14px;"><span>背景の暗幕の濃さ：<span id="eOverlayVal">' + Math.round(overlayNow * 100) + '%</span>（文字を読みやすくします）</span>' +
+    '<input type="range" id="eOverlay" min="0" max="90" step="5" value="' + Math.round(overlayNow * 100) + '"' + (ovLocked ? ' disabled' : '') + '></label>' +
+    (ovLocked
+      ? '<div class="muted" style="margin-top:10px;">暗幕の設定はロックされています。色・濃さは変更できません。</div>' +
+        '<div class="row" style="margin-top:10px;"><button class="btn" id="ovUnlock">ロックを解除</button></div>'
+      : '<div class="row" style="margin-top:10px;"><button class="btn" id="ovLock">暗幕の設定をロック</button></div>') +
+    '</div>';
   html += '<div class="card"><h2>配置の調整</h2>';
   if(L.locked){
     html += '<div class="muted">配置はロックされています。出力画像はこの配置のままになります。調整するにはロックを解除してください。</div>' +
@@ -1974,14 +2090,35 @@ function renderExportPreview(){
       alert('この端末では共有が使えません。画像を長押しして保存してください。');
     }catch(e){ /* ユーザーが共有をキャンセルした場合などは何もしない */ }
   });
-  /* 暗幕の色トグル: 大会データへ保存し、プレビュー画像だけを再生成して即時反映する（配置ロック中でも切り替え可） */
-  app.querySelectorAll('#ovColorSeg button').forEach(function(b){
-    b.addEventListener('click', function(){
-      t.settings.overlayColor = b.getAttribute('data-ovc');
-      app.querySelectorAll('#ovColorSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
-      refreshExportImage();
+  /* 暗幕の設定（色トグル・濃さスライダー・ロック）: 配置のロックとは独立。
+     ロック中は色・濃さを変更できず、解除ボタンだけを有効にする（配置ロック中でも切り替え可） */
+  if(ovLocked){
+    document.getElementById('ovUnlock').addEventListener('click', function(){
+      t.settings.overlayLocked = false; saveData(); renderExportPreview();
     });
-  });
+  }else{
+    /* 暗幕の色トグル: 大会データへ保存し、プレビュー画像だけを再生成して即時反映する */
+    app.querySelectorAll('#ovColorSeg button').forEach(function(b){
+      b.addEventListener('click', function(){
+        t.settings.overlayColor = b.getAttribute('data-ovc');
+        app.querySelectorAll('#ovColorSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
+        refreshExportImage();
+      });
+    });
+    /* 暗幕の濃さスライダー: 色トグルと同じく、動かすたびに大会データへ保存しプレビューへ即時反映する */
+    var eOv = document.getElementById('eOverlay');
+    if(eOv){
+      eOv.addEventListener('input', function(){
+        t.settings.overlay = Number(eOv.value) / 100;
+        var valEl = document.getElementById('eOverlayVal');
+        if(valEl) valEl.textContent = eOv.value + '%';
+        refreshExportImage();
+      });
+    }
+    document.getElementById('ovLock').addEventListener('click', function(){
+      t.settings.overlayLocked = true; saveData(); renderExportPreview();
+    });
+  }
   if(L.locked){
     document.getElementById('layoutUnlock').addEventListener('click', function(){
       L.locked = false; saveData(); renderExportPreview();
@@ -2087,7 +2224,11 @@ function buildExportCanvas(t, bgImg){
        水平区間は、その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
        前の試合に勝って勝ち上がってきたチームの赤は、そのまま次の対戦の角まで伸びる。
        垂直区間と合流点への最後の水平区間は、その対戦に勝ったチームだけが赤（敗者は黒）。
-       優勝が決まったら、決勝の合流点から王冠までの縦線も赤になる。 */
+       優勝が決まったら、決勝の合流点から王冠までの縦線も赤になる。
+     - 決勝は両側からラインが来て共有する縦線が無いため、角は「中心から stepX/2」の
+       固定位置を両チーム共通の角とする（通常の対戦の合流区間の長さと揃える）。
+       これにより決勝でも、水平区間は固定した角まで、角から中心の合流点までは
+       勝者だけが赤くなり、敗者の赤が合流区間の途中まで食い込むことがない。 */
   var top = 110, bottom = 1035, areaH = bottom - top;
   var centerX = DW / 2, centerY = (top + bottom) / 2;
   var M = t.round1Count / 2; /* 1回戦の試合数 */
@@ -2190,8 +2331,9 @@ function buildExportCanvas(t, bgImg){
        違うチーム同士の対戦）でも、両チームの角が同じXに揃い、2つの角を結ぶ
        縦線が1本になり、合流点がその中点に来るようにする。
        角の位置は「合流点に最も近い到来ラインの始点」と合流点の中点とする
-       （従来から揃っていた対戦の角の位置は変わらない）。決勝（side=0）は
-       両側から到来するため対象外で、従来どおり各ラインの中点を使う */
+       （従来から揃っていた対戦の角の位置は変わらない）。
+       決勝（side=0）は両側からラインが来て共有する縦線が無いため、この方式の
+       対象外とし、代わりに下記の固定角（elbowOff）を使う */
     t.matches.forEach(function(m){
       var dj = junction[m.id];
       if(!dj || dj.side === 0) return;
@@ -2202,6 +2344,13 @@ function buildExportCanvas(t, bgImg){
       var deepX = dj.side > 0 ? Math.max(fxA, fxB) : Math.min(fxA, fxB);
       dj.elbowX = (deepX + dj.x) / 2;
     });
+    /* 決勝の角は、両チーム共通の固定位置（中心から stepX/2）にする。
+       到来ラインごとに中点を取ると、勝ち上がりの深さが違う決勝では角の位置が
+       左右でバラバラになり、敗者の赤が中央の合流区間の途中まで食い込んで見える。
+       通常の対戦の合流区間の長さ（角→合流点 = stepX/2）に揃えることで、
+       決勝も「水平区間は固定した角まで／角から合流点までは勝者だけ赤」という
+       通常の区間ルールで描ける（勝者の赤は合流点から王冠まで伸びる） */
+    junction[finalMatch.id].elbowOff = stepX / 2;
   }
 
   var fj = junction[finalMatch.id];
@@ -2247,8 +2396,17 @@ function buildExportCanvas(t, bgImg){
     }
     /* 角のXは、対戦ごとに定めた共通の値（dj.elbowX）を使う。到来ラインごとに
        中点を計算すると、始点Xの違うライン同士で角がズレて縦線が分離してしまう。
-       elbowX が無い場合（最小構成・決勝）だけ従来どおり各ラインの中点を使う */
-    var elbowX = (dj.elbowX != null && sideSign === dj.side) ? dj.elbowX : sx + (dj.x - sx) / 2;
+       決勝は共有する角が無い代わりに、中心から固定距離（dj.elbowOff）の位置を
+       両チーム共通の角とする。elbowX も elbowOff も無い場合（最小構成）だけ
+       従来どおり各ラインの中点を使う */
+    var elbowX;
+    if(dj.elbowX != null && sideSign === dj.side){
+      elbowX = dj.elbowX;
+    }else if(dj.side === 0 && dj.elbowOff != null){
+      elbowX = dj.x - sideSign * dj.elbowOff;
+    }else{
+      elbowX = sx + (dj.x - sx) / 2;
+    }
     ctx.lineWidth = 3;
     /* 水平区間（始点→角）: その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
        勝ち上がってきたチームは次の対戦が未決着でも角まで赤い（toCornerRed の判定どおり） */
