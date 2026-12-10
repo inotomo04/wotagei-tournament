@@ -231,7 +231,7 @@ input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 .bg-preview{width:100%; border-radius:10px; border:1px solid var(--line); margin-top:8px;}
 /* 背景テンプレート一覧（モーダル内）: サムネイルを2列グリッドで並べ、タップでも選べる。
    選択画面には追加フォームや削除ボタンを常時出さず、右上の歯車ボタンから
-   管理画面（追加・削除）へ切り替える */
+   管理画面（追加・削除・名前変更）へ切り替える */
 .tpl-head{display:flex; align-items:flex-start; justify-content:space-between; gap:12px;}
 .tpl-head h2{margin-bottom:12px;}
 .tpl-gear{
@@ -3385,13 +3385,13 @@ function doCloudDelete(){
    - 一覧はモーダルを開いた時だけ取得する（プレビュー表示のたびには読み込まない）。
      サムネイル表示と選択時コピーのために画像本体もまとめて取得する方式で、
      運営規模の件数（数十件程度）では問題にならない想定。
-   - 追加・削除はクラウド共有データ自体の操作であり、大会の編集モードとは独立に扱う
+   - 追加・削除・名前変更はクラウド共有データ自体の操作であり、大会の編集モードとは独立に扱う
      （クラウド大会の削除が閲覧モードでも可能なのと同じ方針。削除は2段階警告）。
      一方、テンプレートをクラウド大会へ「適用」する操作は背景アップロードと同じ扱いで、
      編集モードでは自動保存に乗り、閲覧モードではセッション内のみの変更になる。 */
 var bgTemplateState = null; /* {tid, rows, mode, loadState, notice, statusHtml, statusKind}
-   mode は 'select'（選択画面）/ 'manage'（歯車から開く追加・削除の管理画面）。
-   選択画面には追加フォームと削除ボタンを出さず、誤操作を防ぐ */
+   mode は 'select'（選択画面）/ 'manage'（歯車から開く追加・削除・名前変更の管理画面）。
+   選択画面には追加フォーム・削除ボタン・名前変更ボタンを出さず、誤操作を防ぐ */
 function bgTemplateFetch(path, opts){
   opts = opts || {};
   opts.table = 'bg_templates';
@@ -3416,7 +3416,7 @@ function openBgTemplates(tid, notice, mode){
   loadBgTemplates(notice);
 }
 /* 同じモーダル内で選択画面／管理画面を切り替える。取得済み一覧は保持するので、
-   切り替えのたびに再取得はしない（追加・削除・再試行の時だけ取得し直す） */
+   切り替えのたびに再取得はしない（追加・削除・再試行の時だけ取得し直し、名前変更は保持データを更新する） */
 function showBgTemplateSelect(){
   if(!bgTemplateState) return;
   bgTemplateState.mode = 'select';
@@ -3436,7 +3436,7 @@ function renderBgTemplateView(){
   if(manage){
     html = '<div class="tpl-head"><h2>背景テンプレート管理</h2>' +
       '<button type="button" class="btn small" id="tplBackTop">← 戻る</button></div>' +
-      '<div class="muted">クラウドで共有している背景テンプレートの追加・削除ができます。背景を選ぶ画面に戻るには「選択画面に戻る」を押してください。</div>' +
+      '<div class="muted">クラウドで共有している背景テンプレートの追加・削除・名前変更ができます。背景を選ぶ画面に戻るには「選択画面に戻る」を押してください。</div>' +
       '<div id="tplStatus" style="margin-top:10px;">' + bgTemplateState.statusHtml + '</div>' +
       '<div id="tplList"></div>' +
       '<h2 style="margin-top:18px;">テンプレートを追加</h2>' +
@@ -3447,8 +3447,8 @@ function renderBgTemplateView(){
       '<button class="btn" id="tplClose">閉じる</button></div>';
   }else{
     html = '<div class="tpl-head"><h2>背景テンプレート</h2>' +
-      '<button type="button" class="tpl-gear" id="tplManageBtn" aria-label="テンプレートの追加・削除（管理）" title="テンプレートの追加・削除（管理）">⚙</button></div>' +
-      '<div class="muted">クラウドで運営みんなと共有している背景画像のテンプレートです。選ぶと、この大会の背景にコピーされてプレビューにすぐ反映されます（あとでテンプレートを削除しても、この大会の背景は消えません）。テンプレートの追加・削除は右上の歯車（⚙）からできます。</div>' +
+      '<button type="button" class="tpl-gear" id="tplManageBtn" aria-label="テンプレートの追加・削除・名前変更（管理）" title="テンプレートの追加・削除・名前変更（管理）">⚙</button></div>' +
+      '<div class="muted">クラウドで運営みんなと共有している背景画像のテンプレートです。選ぶと、この大会の背景にコピーされてプレビューにすぐ反映されます（あとでテンプレートを削除しても、この大会の背景は消えません）。テンプレートの追加・削除・名前変更は右上の歯車（⚙）からできます。</div>' +
       '<div id="tplStatus" style="margin-top:10px;">' + bgTemplateState.statusHtml + '</div>' +
       '<div id="tplList"></div>' +
       '<div class="actions"><button class="btn" id="tplClose">閉じる</button></div>';
@@ -3537,11 +3537,12 @@ function renderBgTemplateItems(){
     /* 保存データが壊れていても属性を壊さないよう、data URL形式のものだけを画像として出す */
     var src = (typeof r.image === 'string' && r.image.indexOf('data:image/') === 0) ? r.image : '';
     if(manage){
-      /* 管理画面ではサムネイルを押しても背景に適用せず、削除だけができる */
+      /* 管理画面ではサムネイルを押しても背景に適用せず、名前変更・削除ができる */
       html += '<div class="tpl-item">' +
         '<img class="tpl-thumb tpl-thumb-static" src="' + src + '" alt="' + esc(nm) + '">' +
         '<div class="tpl-name">' + esc(nm) + '</div>' +
-        '<div class="row"><button class="btn small danger" data-tpl-delete="' + esc(r.id) + '">削除</button></div></div>';
+        '<div class="row"><button class="btn small" data-tpl-rename="' + esc(r.id) + '">名前を変更</button>' +
+        '<button class="btn small danger" data-tpl-delete="' + esc(r.id) + '">削除</button></div></div>';
     }else{
       html += '<div class="tpl-item">' +
         '<img class="tpl-thumb" data-tpl-apply="' + esc(r.id) + '" src="' + src + '" alt="' + esc(nm) + '">' +
@@ -3552,6 +3553,9 @@ function renderBgTemplateItems(){
   html += '</div>';
   listEl.innerHTML = html;
   if(manage){
+    listEl.querySelectorAll('[data-tpl-rename]').forEach(function(el){
+      el.addEventListener('click', function(){ openBgTemplateRenameFlow(el.getAttribute('data-tpl-rename')); });
+    });
     listEl.querySelectorAll('[data-tpl-delete]').forEach(function(el){
       el.addEventListener('click', function(){ openBgTemplateDeleteFlow(el.getAttribute('data-tpl-delete')); });
     });
@@ -3561,7 +3565,7 @@ function renderBgTemplateItems(){
     });
   }
 }
-/* 削除フローからは、操作元である管理画面へ戻す。reload=true の場合は一覧を取り直す */
+/* 名前変更・削除フローからは、操作元である管理画面へ戻す。reload=true の場合は一覧を取り直す */
 function returnToBgTemplateManage(notice, reload){
   if(!bgTemplateState) return;
   bgTemplateState.mode = 'manage';
@@ -3608,7 +3612,7 @@ function addBgTemplate(file){
       if(!document.getElementById('tplList')) return; /* 追加中にモーダルを閉じていたら何もしない */
       if(nameEl) nameEl.value = '';
       /* 追加後は管理画面に留まり、一覧を取り直して追加分を反映する
-         （続けて追加・削除したり、戻ってすぐ選んだりできるように） */
+         （続けて追加・削除・名前変更したり、戻ってすぐ選んだりできるように） */
       loadBgTemplates('テンプレートを追加しました。他の運営も使えるようになります。');
     }).catch(function(){
       setTplStatus('<div class="error" style="margin-bottom:0;">テンプレートの追加に失敗しました。通信環境を確認してください。テンプレート用のテーブルがまだ作成されていない場合も、この表示になります。</div>');
@@ -3616,6 +3620,77 @@ function addBgTemplate(file){
   }, function(){
     setTplStatus('<div class="error" style="margin-bottom:0;">画像を読み込めませんでした。</div>');
   });
+}
+/* 追加済みテンプレートの名前変更（管理画面のみ）。
+   名前は追加時と同様に任意で、空欄保存も可（空の場合は「（名前なし）」表示）。
+   name は NOT NULL 制約があるため、空欄の場合は null ではなく空文字列を送る */
+function openBgTemplateRenameFlow(id){
+  if(!bgTemplateState) return;
+  var state = bgTemplateState;
+  var row = null;
+  state.rows.forEach(function(r){ if(r.id === id) row = r; });
+  if(!row) return;
+  var nm = bgTemplateDisplayName(row);
+  var src = (typeof row.image === 'string' && row.image.indexOf('data:image/') === 0) ? row.image : '';
+  openModal('<h2>テンプレート名を変更</h2>' +
+    '<img class="tpl-thumb tpl-thumb-static" src="' + src + '" alt="' + esc(nm) + '">' +
+    '<div class="muted" style="margin:10px 0;">現在の名前：「' + esc(nm) + '」</div>' +
+    '<label class="field"><span>新しいテンプレート名（任意）</span>' +
+    '<input type="text" id="tplRenameInput" placeholder="例：神戦ロゴ背景" value="' + esc(row.name || '') + '"></label>' +
+    '<div class="muted">空欄のまま保存すると、名前なし（「（名前なし）」表示）になります。</div>' +
+    '<div class="error" id="tplRenameErr" style="display:none; margin-top:12px; margin-bottom:0;"></div>' +
+    '<div class="actions"><button class="btn" id="tplRenameCancel">キャンセル</button>' +
+    '<button class="btn primary" id="tplRenameOk">保存</button></div>');
+  var input = document.getElementById('tplRenameInput');
+  var cancelBtn = document.getElementById('tplRenameCancel');
+  var okBtn = document.getElementById('tplRenameOk');
+  var errEl = document.getElementById('tplRenameErr');
+  var saving = false;
+  cancelBtn.addEventListener('click', function(){ returnToBgTemplateManage(); });
+  function save(){
+    if(saving) return;
+    saving = true;
+    var newName = input.value.trim();
+    errEl.style.display = 'none';
+    errEl.textContent = '';
+    input.disabled = true;
+    cancelBtn.disabled = true;
+    okBtn.disabled = true;
+    okBtn.textContent = '保存中…';
+    bgTemplateFetch('?id=eq.' + encodeURIComponent(id), {
+      method: 'PATCH',
+      headers: {'Prefer': 'return=representation'},
+      body: {name: newName || '', updated_at: new Date().toISOString()}
+    }).then(function(rows){
+      /* 保持している一覧データを更新するので、管理画面・選択画面のどちらにも
+         新しい名前が反映される（再取得は不要） */
+      var savedName = (rows && rows[0] && typeof rows[0].name === 'string') ? rows[0].name : (newName || '');
+      row.name = savedName;
+      if(rows && rows[0] && rows[0].updated_at) row.updated_at = rows[0].updated_at;
+      /* 保存中にモーダルを閉じていたり、別のテンプレート画面を開き直していたら
+         勝手に画面を戻さない */
+      if(bgTemplateState !== state || !document.getElementById('tplRenameOk')) return;
+      state.notice = 'テンプレート名を変更しました。';
+      state.statusKind = 'ready';
+      returnToBgTemplateManage();
+    }).catch(function(){
+      saving = false;
+      if(bgTemplateState !== state || !document.getElementById('tplRenameOk')) return;
+      /* 失敗時は元の名前のまま（保持データは変更しない）。
+         入力内容を残してこの画面に留まるので、そのまま再試行もキャンセルもできる */
+      input.disabled = false;
+      cancelBtn.disabled = false;
+      okBtn.disabled = false;
+      okBtn.textContent = '保存';
+      errEl.textContent = 'テンプレート名を変更できませんでした。通信環境を確認して、もう一度お試しください。';
+      errEl.style.display = 'block';
+    });
+  }
+  okBtn.addEventListener('click', save);
+  input.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); save(); }
+  });
+  try{ input.focus(); input.select(); }catch(e){}
 }
 /* テンプレートの削除（クラウド共有データのため、クラウド大会の削除と同じ2段階警告） */
 function openBgTemplateDeleteFlow(id){
