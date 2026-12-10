@@ -1263,7 +1263,7 @@ function submitCreate(){
     entrants: entrants, matches: built.matches, groups: built.groups, finalMatchId: built.finalMatchId,
     bonus: {},
     bonusEvents: [],
-    settings: { bg: null, overlay: 0.55, resolution: 1920 }
+    settings: { bg: null, overlay: 0.55, overlayColor: 'black', resolution: 1920 }
   };
   entrants.forEach(function(e){ t.bonus[e.id] = 0; });
   DB.tournaments.push(t);
@@ -1656,7 +1656,8 @@ function renderSettings(tid){
     round1Count: (settingsState && settingsState.tid === tid && typeof settingsState.round1Count === 'number') ? settingsState.round1Count : t.round1Count,
     term: t.term,
     resolution: t.settings.resolution || 1920,
-    overlay: (typeof t.settings.overlay === 'number') ? t.settings.overlay : 0.55
+    overlay: (typeof t.settings.overlay === 'number') ? t.settings.overlay : 0.55,
+    overlayColor: (t.settings.overlayColor === 'white') ? 'white' : 'black'
   };
   var html = '<div class="card"><h2>大会の設定</h2>' +
     '<label class="field"><span>大会名</span><input type="text" id="sName" value="' + esc(settingsState.name) + '"></label>' +
@@ -1671,7 +1672,12 @@ function renderSettings(tid){
     '<div class="row" style="margin-top:10px;"><label class="btn" style="display:inline-block;">背景画像をアップロード<input type="file" id="sBgFile" accept="image/*" style="display:none;"></label>' +
     (t.settings.bg ? '<button class="btn danger small" id="sBgDelete">背景を削除</button>' : '') + '</div>' +
     '<label class="field" style="margin-top:14px;"><span>背景の暗幕の濃さ：<span id="sOverlayVal">' + Math.round(settingsState.overlay * 100) + '%</span>（文字を読みやすくします）</span>' +
-    '<input type="range" id="sOverlay" min="0" max="90" step="5" value="' + Math.round(settingsState.overlay * 100) + '"></label></div>';
+    '<input type="range" id="sOverlay" min="0" max="90" step="5" value="' + Math.round(settingsState.overlay * 100) + '"></label>' +
+    '<label class="field" style="margin-top:14px;"><span>背景の暗幕の色</span></label>' +
+    '<div class="seg" id="sOvColorSeg">' +
+      '<button type="button" data-ovc="black" class="' + (settingsState.overlayColor === 'black' ? 'selected' : '') + '">黒透過</button>' +
+      '<button type="button" data-ovc="white" class="' + (settingsState.overlayColor === 'white' ? 'selected' : '') + '">白透過</button></div>' +
+    '<div class="muted" style="margin-top:8px;">白透過にすると、黒いラインや枠が見えやすくなります。出力プレビュー画面でも切り替えられます。</div></div>';
   html += '<div class="card"><h2>出力解像度</h2><div class="seg" id="sResSeg">' +
     '<button type="button" data-res="1920" class="' + (settingsState.resolution === 1920 ? 'selected' : '') + '">1920×1080（標準）</button>' +
     '<button type="button" data-res="3840" class="' + (settingsState.resolution === 3840 ? 'selected' : '') + '">3840×2160（4K）</button></div>' +
@@ -1726,6 +1732,12 @@ function renderSettings(tid){
     settingsState.overlay = Number(ov.value) / 100;
     document.getElementById('sOverlayVal').textContent = ov.value + '%';
   });
+  app.querySelectorAll('#sOvColorSeg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      settingsState.overlayColor = b.getAttribute('data-ovc');
+      app.querySelectorAll('#sOvColorSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
+    });
+  });
   document.getElementById('sBgFile').addEventListener('change', function(e){
     var file = e.target.files && e.target.files[0];
     if(file) processBgImage(t.id, file);
@@ -1779,6 +1791,7 @@ function applySettings(t, newName){
   t.term = settingsState.term;
   t.settings.resolution = settingsState.resolution;
   t.settings.overlay = settingsState.overlay;
+  t.settings.overlayColor = settingsState.overlayColor;
 }
 /* ================= 表の構造変更（2段階確認） =================
    1回戦の参加数が変わると既存の表の内容は引き継げないため、全て削除して
@@ -1920,6 +1933,11 @@ function renderExportPreview(){
   var html = '<div class="card"><h2>出力画像プレビュー（16:9）</h2>' +
     '<img class="export-preview" id="exportImg" src="' + exportState.dataURL + '" alt="トーナメント表の出力画像">' +
     '<div class="muted" style="margin-top:10px;">保存のしかた：下の「共有」ボタンからは、写真への保存やAirDropが選べます。共有が使えない場合は、画像を長押しして「写真に追加」を選ぶとカメラロールに保存できます。そのあとAirDropでMacBookに送って投影してください。</div></div>';
+  html += '<div class="card"><h2>暗幕の色</h2>' +
+    '<div class="muted">背景画像の上に敷く暗幕の色です。黒透過だと黒いラインが見えにくくなることがあるので、背景画像に合わせて切り替えてください。切り替えるとプレビューにすぐ反映され、実際の出力画像にも使われます。選択はこの大会の設定として保存されます（濃さは設定画面の「背景の暗幕の濃さ」で調整できます）。</div>' +
+    '<div class="seg" id="ovColorSeg" style="margin-top:10px;">' +
+    '<button type="button" data-ovc="black" class="' + (t.settings.overlayColor === 'white' ? '' : 'selected') + '">黒透過</button>' +
+    '<button type="button" data-ovc="white" class="' + (t.settings.overlayColor === 'white' ? 'selected' : '') + '">白透過</button></div></div>';
   html += '<div class="card"><h2>配置の調整</h2>';
   if(L.locked){
     html += '<div class="muted">配置はロックされています。出力画像はこの配置のままになります。調整するにはロックを解除してください。</div>' +
@@ -1955,6 +1973,14 @@ function renderExportPreview(){
       }
       alert('この端末では共有が使えません。画像を長押しして保存してください。');
     }catch(e){ /* ユーザーが共有をキャンセルした場合などは何もしない */ }
+  });
+  /* 暗幕の色トグル: 大会データへ保存し、プレビュー画像だけを再生成して即時反映する（配置ロック中でも切り替え可） */
+  app.querySelectorAll('#ovColorSeg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      t.settings.overlayColor = b.getAttribute('data-ovc');
+      app.querySelectorAll('#ovColorSeg button').forEach(function(x){ x.classList.toggle('selected', x === b); });
+      refreshExportImage();
+    });
   });
   if(L.locked){
     document.getElementById('layoutUnlock').addEventListener('click', function(){
@@ -2054,9 +2080,10 @@ function buildExportCanvas(t, bgImg){
      - チーム名の枠は両端に1チーム1つだけ。途中ラウンドは枠を描かず、ラインだけで表現する。
      - 各試合は「合流点」を持ち、2本のラインが直角ステップ（水平→垂直→水平）で合流する。
        合流点のYは、2つの到来ラインのY（枠のY／前試合の合流点Y）の平均で決める。
-     - 赤線ルール: 枠から最初の試合への区間は「その試合に勝ったら」赤、
-       前試合の合流点から次の試合への区間は「前試合に勝って勝ち上がってきたら」赤。
-       つまり勝ち進むたびに、赤い区間が次の合流点まで伸びていく。
+     - 赤線ルール: 到来ラインは「合流する手前の角（エルボー＝最後の水平区間の開始角）」で2つに分ける。
+       始点→角は、その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
+       前の試合に勝って勝ち上がってきたチームの赤は、そのまま次の対戦の角まで伸びる。
+       角→合流点は、その対戦に勝ったチームだけが赤（敗者は黒に戻る）。
        優勝が決まったら、決勝の合流点から王冠までの縦線も赤になる。 */
   var top = 110, bottom = 1035, areaH = bottom - top;
   var centerX = DW / 2, centerY = (top + bottom) / 2;
@@ -2072,11 +2099,17 @@ function buildExportCanvas(t, bgImg){
   var junction = {}; /* matchId -> {x, y, side}  side: +1=左山, -1=右山, 0=決勝 */
 
   /* 暗幕パネル: 表の外形（x0,y0)-(x1,y1) に余白を付けて、配置変換の中で描く。
-     表と一緒に移動・拡縮する。背景画像がある場合のみ（従来どおり） */
+     表と一緒に移動・拡縮する。背景画像がある場合のみ（従来どおり）。
+     色は大会ごとの設定 settings.overlayColor（'black' 既定 / 'white'）で切り替え、
+     濃さは従来の settings.overlay がどちらの色にもそのまま効く */
+  var overlayWhite = t.settings.overlayColor === 'white';
+  /* 白透過パネルの上に載る文字（ポイント・ボーナス・注意書き）は暗い文字色にする */
+  var lightPanel = !!bgImg && overlayWhite;
   var OVERLAY_PAD = 30;
   function drawOverlayPanel(x0, y0, x1, y1){
     if(!bgImg) return;
-    ctx.fillStyle = 'rgba(0,0,0,' + (typeof t.settings.overlay === 'number' ? t.settings.overlay : 0.55) + ')';
+    var alpha = (typeof t.settings.overlay === 'number' ? t.settings.overlay : 0.55);
+    ctx.fillStyle = overlayWhite ? 'rgba(255,255,255,' + alpha + ')' : 'rgba(0,0,0,' + alpha + ')';
     ctx.fillRect(x0 - OVERLAY_PAD, y0 - OVERLAY_PAD, (x1 - x0) + OVERLAY_PAD * 2, (y1 - y0) + OVERLAY_PAD * 2);
   }
 
@@ -2163,41 +2196,56 @@ function buildExportCanvas(t, bgImg){
     minFrameY = Math.min(minFrameY, frames[pid].y - frameH / 2);
     maxFrameY = Math.max(maxFrameY, frames[pid].y + frameH / 2);
   });
-  drawOverlayPanel(36, Math.min(minFrameY, crownTopY), DW - 36, maxFrameY);
+  /* パネルの下端は、表の右下に入れる注意書きの分だけ少し伸ばす */
+  drawOverlayPanel(36, Math.min(minFrameY, crownTopY), DW - 36, maxFrameY + 14);
 
   /* ===== ライン描画 =====
      各試合について、2本の到来ラインを合流点へ直角ステップで引く。
-     ポイントは、そのラインが合流する手前の角（エルボー）の近くに小さく表示する */
+     ポイントは、そのラインが合流する手前の角（エルボー）の近くに小さく表示する。
+     赤線は角（エルボー）で区切って2回に分けて引く（コメント冒頭の赤線ルール参照） */
   function drawInLine(m, src){
     var dj = junction[m.id];
-    var sx, sy, sideSign, red;
+    var sx, sy, sideSign, participant, toCornerRed;
+    var winner = Core.winnerOf(t, m);
     if(src.entrant){
       var f = frames[src.entrant];
       sx = f.side > 0 ? FRAME_XL + FRAME_W : FRAME_XR;
       sy = f.y;
       sideSign = f.side;
-      red = Core.winnerOf(t, m) === src.entrant;
+      participant = src.entrant;
+      /* 端の枠から出るライン: その対戦が決着すれば、両チームとも角まで赤くなる */
+      toCornerRed = winner != null;
     }else{
       var sj = junction[src.match];
       sx = sj.x; sy = sj.y;
       sideSign = sj.side;
-      red = !!Core.winnerOf(t, Core.matchById(t, src.match));
+      participant = Core.winnerOf(t, Core.matchById(t, src.match));
+      /* 前の試合に勝って勝ち上がってきたチームの赤は、そのまま次の対戦の角まで伸びる。
+         前の試合が未決着（対戦相手が未定）の区間は黒 */
+      toCornerRed = participant != null;
     }
     var elbowX = sx + (dj.x - sx) / 2;
-    ctx.strokeStyle = red ? '#d90000' : '#141414';
     ctx.lineWidth = 3;
+    /* 始点→角（エルボー） */
+    ctx.strokeStyle = toCornerRed ? '#d90000' : '#141414';
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(elbowX, sy);
     ctx.lineTo(elbowX, dj.y);
+    ctx.stroke();
+    /* 角→合流点: その対戦に勝ったチームだけが赤（敗者は黒に戻る） */
+    ctx.strokeStyle = (participant != null && winner === participant) ? '#d90000' : '#141414';
+    ctx.beginPath();
+    ctx.moveTo(elbowX, dj.y);
     ctx.lineTo(dj.x, dj.y);
     ctx.stroke();
-    /* ポイント（入力済みの対戦のみ）: エルボーの手前、ラインの少し上に表示 */
+    /* ポイント（入力済みの対戦のみ）: エルボーの手前、ラインの少し上に表示。
+       暗幕が白透過のときは暗い文字色に切り替えて読めるようにする */
     var score = (src === m.aSrc) ? m.scoreA : m.scoreB;
     if(score !== null && score !== undefined){
       ctx.font = '700 15px sans-serif';
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
+      ctx.fillStyle = lightPanel ? '#141414' : '#ffffff';
+      ctx.shadowColor = lightPanel ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
       ctx.textBaseline = 'middle';
       if(sideSign > 0){ ctx.textAlign = 'right'; ctx.fillText(String(score), elbowX - 7, sy - 10); }
       else{ ctx.textAlign = 'left'; ctx.fillText(String(score), elbowX + 7, sy - 10); }
@@ -2256,14 +2304,24 @@ function buildExportCanvas(t, bgImg){
     ctx.font = '700 ' + namePx + 'px ' + BRUSH_FONT;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(truncateText(ctx, entrantName(t, pid), FRAME_W - 24), x + FRAME_W / 2, f.y + 1);
-    /* ボーナス: 出力時点の現在所持数を、枠のさらに外側（端側）に表示する。0個も表示 */
+    /* ボーナス: 出力時点の現在所持数を、枠のさらに外側（端側）に表示する。0個も表示。
+       暗幕が白透過のときは暗い文字色に切り替えて読めるようにする */
     ctx.font = '15px sans-serif';
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
+    ctx.fillStyle = lightPanel ? '#141414' : '#ffffff';
+    ctx.shadowColor = lightPanel ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
     if(f.side > 0){ ctx.textAlign = 'right'; ctx.fillText('🎁×' + Core.bonusAt(t, pid, null), x - 10, f.y); }
     else{ ctx.textAlign = 'left'; ctx.fillText('🎁×' + Core.bonusAt(t, pid, null), x + FRAME_W + 10, f.y); }
     ctx.shadowBlur = 0;
   });
+
+  /* 注意書き: 表の右下に小さく入れる。配置変換の中にあるため、表と一緒に移動・拡縮する。
+     暗幕が白透過でも黒透過でも読めるよう、文字色はポイント等と揃える */
+  ctx.font = '13px sans-serif';
+  ctx.fillStyle = lightPanel ? '#141414' : '#ffffff';
+  ctx.shadowColor = lightPanel ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.fillText('※表示されているボーナス所持数は画像出力時点での所持数です。', DW - 40, maxFrameY + 27);
+  ctx.shadowBlur = 0;
 
   ctx.restore(); /* 配置調整の変換を戻す */
   return cv;
