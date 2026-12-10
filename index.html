@@ -93,6 +93,13 @@ button{font:inherit; cursor:pointer; touch-action:manipulation;}
 .btn.danger{background:transparent; border-color:var(--danger); color:var(--danger);}
 .btn.small{min-height:36px; padding:6px 10px; font-size:13px;}
 .btn:disabled{opacity:.45; cursor:default;}
+/* ロックボタン共通スタイル（配置ロック・暗幕ロックの全ボタンで統一）:
+   ロック中（is-locked）はアンバー色のベタ塗り＋濃色の太字で「ロックされている」と一目で分かるようにし、
+   ロック解除中（is-unlocked）は通常ボタンと同じ落ち着いた色にする。
+   状態は色だけでなく文言の鍵アイコン（🔒/🔓）でも示す */
+.btn.lock-btn{font-weight:700;}
+.btn.lock-btn.is-locked{background:var(--accent2); border-color:var(--accent2); color:#231600;}
+.btn.lock-btn.is-unlocked{background:var(--panel2); border-color:var(--line); color:var(--text);}
 .card{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px; margin-bottom:12px;}
 .card h2{margin:0 0 8px; font-size:16px;}
 .muted{color:var(--muted); font-size:13px; line-height:1.6;}
@@ -611,14 +618,15 @@ var DB = loadData();
 /* データ保存キーとは別に、現在表示中の画面だけを保存する。
    更新ボタンやブラウザの再読み込みで、開いていた大会の画面のまま復帰できるようにするため */
 /* ================= 画面遷移の履歴（ヘッダーの「戻る」ボタン用） =================
-   各画面の描画が呼ぶ saveViewState の記述子（view/tid/cloudId）を使って履歴を積む。
+   各画面の描画が呼ぶ saveViewState から、表示した画面の記述子（view/tid/cloudId）を使って履歴を積む。
    - 同じ画面の再描画では積まない（記述子が同じなら何もしない）。
    - ホームは起点なので、ホームへ着いたら履歴はクリアする（ボタンも隠れる）。
    - 戻る操作で表示した画面は履歴に積み直さない（navBackTarget で到着を判定する。
      出力プレビューのように描画が非同期な画面でも、到着時の saveViewState で判定できる）。
    - 履歴はメモリ上のみ。再読み込みで復元された直後は履歴が無いためボタンは出ない。
-   - クラウド大会の設定・出力プレビューは saveViewState がクラウド大会自体へ
-     正規化するため、戻る先はクラウド大会の表画面になる（復元仕様と同じ扱い）。 */
+   - 履歴の記述子は復元用（localStorage）とは分離する。復元用は従来通り、クラウド大会の
+     設定・出力プレビューもクラウド大会自体へ正規化するが、履歴ではサブ画面まで区別し、
+     戻るボタンが必ず1画面ずつ戻るようにする（クラウド大会の出力→表画面→一覧）。 */
 var navStack = [];
 var navCurrent = null;
 var navBackTarget = null;
@@ -666,10 +674,23 @@ function renderViewDesc(v){
   if(!v) return;
   if(v.view === 'home') renderHome();
   else if(v.view === 'cloudList') renderCloudList();
-  else if(v.view === 'cloud' && v.cloudId) openCloudTournament(v.cloudId);
+  else if(v.view === 'cloud' && v.cloudId) openCloudView(v.cloudId, 'tournament');
+  else if((v.view === 'settings' || v.view === 'export') && v.cloudId) openCloudView(v.cloudId, v.view);
   else if(v.view === 'settings') renderSettings(v.tid);
   else if(v.view === 'export') openExport(v.tid);
   else renderTournament(v.tid);
+}
+/* クラウド大会の画面（表・設定・出力プレビュー）を表示する。
+   同じ大会のセッションが残っていれば再取得せずそのまま描画し（編集モードも維持される）、
+   セッションが無い場合だけクラウドから開き直す（その場合は表画面が開く） */
+function openCloudView(cloudId, view){
+  if(typeof cloudSession !== 'undefined' && cloudSession && cloudSession.cloudId === cloudId){
+    if(view === 'settings') renderSettings(cloudSession.localId);
+    else if(view === 'export') openExport(cloudSession.localId);
+    else renderTournament(cloudSession.localId);
+  }else{
+    openCloudTournament(cloudId);
+  }
 }
 function goBack(){
   /* モーダル（ポップアップ）が開いている間は、画面遷移ではなくモーダルを閉じる */
@@ -677,11 +698,12 @@ function goBack(){
     closeModal();
     return;
   }
-  /* 削除済みの大会など、戻り先として無効な記述子は読み飛ばす */
+  /* 削除済みの大会など、戻り先として無効な記述子は読み飛ばす。
+     クラウド大会の記述子（cloudId付き）は、必要なら開き直せるため常に戻り先として有効とする */
   var target = null;
   while(navStack.length){
     var cand = navStack.pop();
-    if((cand.view === 'tournament' || cand.view === 'settings' || cand.view === 'export') && !findTournament(cand.tid)) continue;
+    if(!cand.cloudId && (cand.view === 'tournament' || cand.view === 'settings' || cand.view === 'export') && !findTournament(cand.tid)) continue;
     target = cand;
     break;
   }
@@ -696,13 +718,14 @@ function goBack(){
 
 var VIEW_KEY = 'wotagei_tournament_view_v1';
 function saveViewState(view, tid){
+  var isCloudScreen = (typeof cloudSession !== 'undefined' && cloudSession && tid && tid === cloudSession.localId);
   try{
     var v;
     if(view === 'cloudList'){
       v = {view:'cloudList'};
     }else if(view === 'cloud'){
       v = {view:'cloud', cloudId: tid};
-    }else if(typeof cloudSession !== 'undefined' && cloudSession && tid && tid === cloudSession.localId){
+    }else if(isCloudScreen){
       /* クラウド大会の設定・出力プレビュー等を開いていても、復元先はクラウド大会そのものにする */
       v = {view:'cloud', cloudId: cloudSession.cloudId};
     }else if(view === 'home' || !tid){
@@ -712,8 +735,24 @@ function saveViewState(view, tid){
     }
     localStorage.setItem(VIEW_KEY, JSON.stringify(v));
   }catch(e){}
-  /* 復元用の保存とあわせて、戻るボタン用の履歴にも積む */
-  trackNavigation(v);
+  /* 戻るボタン用の履歴は復元用とは分離し、実際に表示した画面をそのまま積む。
+     クラウド大会の表画面は {view:'cloud'}、設定・出力プレビューは cloudId 付きの
+     別記述子にして、戻る際にサブ画面を飛ばさないようにする */
+  var h;
+  if(view === 'cloudList'){
+    h = {view:'cloudList'};
+  }else if(view === 'cloud'){
+    h = {view:'cloud', cloudId: tid};
+  }else if(isCloudScreen){
+    h = (view === 'settings' || view === 'export')
+      ? {view:view, cloudId: cloudSession.cloudId}
+      : {view:'cloud', cloudId: cloudSession.cloudId};
+  }else if(view === 'home' || !tid){
+    h = {view:'home'};
+  }else{
+    h = {view:view, tid:tid};
+  }
+  trackNavigation(h);
 }
 function loadViewState(){
   try{
@@ -1765,8 +1804,8 @@ function renderSettings(tid){
     '<div class="muted" style="margin-top:8px;">白透過にすると、黒いラインや枠が見えやすくなります。出力プレビュー画面でも切り替えられます。</div>' +
     (settingsState.overlayLocked
       ? '<div class="muted" style="margin-top:10px;">暗幕の設定はロックされています。色・濃さは変更できません。</div>' +
-        '<div class="row" style="margin-top:10px;"><button type="button" class="btn" id="sOvUnlock">ロックを解除</button></div>'
-      : '<div class="row" style="margin-top:10px;"><button type="button" class="btn" id="sOvLock">暗幕の設定をロック</button></div>') +
+        '<div class="row" style="margin-top:10px;"><button type="button" class="btn lock-btn is-locked" id="sOvUnlock">🔒 ロックを解除</button></div>'
+      : '<div class="row" style="margin-top:10px;"><button type="button" class="btn lock-btn is-unlocked" id="sOvLock">🔓 暗幕の設定をロック</button></div>') +
     '</div>';
   html += '<div class="card"><h2>出力解像度</h2><div class="seg" id="sResSeg">' +
     '<button type="button" data-res="1920" class="' + (settingsState.resolution === 1920 ? 'selected' : '') + '">1920×1080（標準）</button>' +
@@ -1836,12 +1875,14 @@ function renderSettings(tid){
     t.settings.overlayColor = settingsState.overlayColor;
     t.settings.overlayLocked = true;
     saveData();
+    saveCloudSettingsNow(t);
     renderSettings(t.id);
   });
   var sOvUnlockBtn = document.getElementById('sOvUnlock');
   if(sOvUnlockBtn) sOvUnlockBtn.addEventListener('click', function(){
     t.settings.overlayLocked = false;
     saveData();
+    saveCloudSettingsNow(t);
     renderSettings(t.id);
   });
   document.getElementById('sBgFile').addEventListener('change', function(e){
@@ -2051,13 +2092,13 @@ function renderExportPreview(){
     '<input type="range" id="eOverlay" min="0" max="90" step="5" value="' + Math.round(overlayNow * 100) + '"' + (ovLocked ? ' disabled' : '') + '></label>' +
     (ovLocked
       ? '<div class="muted" style="margin-top:10px;">暗幕の設定はロックされています。色・濃さは変更できません。</div>' +
-        '<div class="row" style="margin-top:10px;"><button class="btn" id="ovUnlock">ロックを解除</button></div>'
-      : '<div class="row" style="margin-top:10px;"><button class="btn" id="ovLock">暗幕の設定をロック</button></div>') +
+        '<div class="row" style="margin-top:10px;"><button class="btn lock-btn is-locked" id="ovUnlock">🔒 ロックを解除</button></div>'
+      : '<div class="row" style="margin-top:10px;"><button class="btn lock-btn is-unlocked" id="ovLock">🔓 暗幕の設定をロック</button></div>') +
     '</div>';
   html += '<div class="card"><h2>配置の調整</h2>';
   if(L.locked){
     html += '<div class="muted">配置はロックされています。出力画像はこの配置のままになります。調整するにはロックを解除してください。</div>' +
-      '<div class="row" style="margin-top:10px;"><button class="btn primary" id="layoutUnlock">ロックを解除</button></div>';
+      '<div class="row" style="margin-top:10px;"><button class="btn lock-btn is-locked" id="layoutUnlock">🔒 ロックを解除</button></div>';
   }else{
     html += '<div class="muted">十字キーで表の位置を、＋／−ボタンで大きさを調整できます。ボタンは長押しでも連続で調整できます。プレビューにすぐ反映されます。</div>' +
       '<div class="muted" style="text-align:center; margin-top:10px; font-size:15px;" id="layoutVals">X: ' + L.dx + ' ／ Y: ' + L.dy + ' ／ 拡大率: ' + Math.round(L.scale * 100) + '%</div>' +
@@ -2065,7 +2106,7 @@ function renderExportPreview(){
       '<div class="row" style="justify-content:center;"><button class="btn" id="mvLeft">← 左へ</button><button class="btn" id="mvReset">リセット</button><button class="btn" id="mvRight">右へ →</button></div>' +
       '<div class="row" style="justify-content:center;"><button class="btn" id="mvDown">↓ 下へ</button></div>' +
       '<div class="row" style="justify-content:center; margin-top:6px;"><button class="btn" id="zoomOut">− 縮小</button><button class="btn" id="zoomIn">＋ 拡大</button></div>' +
-      '<div class="row" style="margin-top:12px;"><button class="btn primary" id="layoutLock">この配置でロック</button></div>' +
+      '<div class="row" style="margin-top:12px;"><button class="btn lock-btn is-unlocked" id="layoutLock">🔓 この配置でロック</button></div>' +
       '<div class="muted" style="margin-top:8px;">ロックすると、次回の出力でもこの配置が使われます。X・Yは表の移動量（基準位置からのずれ）です。</div>';
   }
   html += '</div>';
@@ -2094,7 +2135,7 @@ function renderExportPreview(){
      ロック中は色・濃さを変更できず、解除ボタンだけを有効にする（配置ロック中でも切り替え可） */
   if(ovLocked){
     document.getElementById('ovUnlock').addEventListener('click', function(){
-      t.settings.overlayLocked = false; saveData(); renderExportPreview();
+      t.settings.overlayLocked = false; saveData(); saveCloudSettingsNow(t); renderExportPreview();
     });
   }else{
     /* 暗幕の色トグル: 大会データへ保存し、プレビュー画像だけを再生成して即時反映する */
@@ -2116,12 +2157,12 @@ function renderExportPreview(){
       });
     }
     document.getElementById('ovLock').addEventListener('click', function(){
-      t.settings.overlayLocked = true; saveData(); renderExportPreview();
+      t.settings.overlayLocked = true; saveData(); saveCloudSettingsNow(t); renderExportPreview();
     });
   }
   if(L.locked){
     document.getElementById('layoutUnlock').addEventListener('click', function(){
-      L.locked = false; saveData(); renderExportPreview();
+      L.locked = false; saveData(); saveCloudSettingsNow(t); renderExportPreview();
     });
     return;
   }
@@ -2167,7 +2208,7 @@ function renderExportPreview(){
     L.dx = 0; L.dy = 0; L.scale = 1; refreshExportImage();
   });
   document.getElementById('layoutLock').addEventListener('click', function(){
-    L.locked = true; saveData(); renderExportPreview();
+    L.locked = true; saveData(); saveCloudSettingsNow(t); renderExportPreview();
   });
 }
 /* 配置調整のたびにプレビュー画像だけを再生成する（ボタン類は再描画しない＝長押し継続可） */
@@ -2224,7 +2265,7 @@ function buildExportCanvas(t, bgImg){
        水平区間は、その対戦が決着すれば両チームとも赤（敗者も角までは赤）。
        前の試合に勝って勝ち上がってきたチームの赤は、そのまま次の対戦の角まで伸びる。
        垂直区間と合流点への最後の水平区間は、その対戦に勝ったチームだけが赤（敗者は黒）。
-       優勝が決まったら、決勝の合流点から王冠までの縦線も赤になる。
+       優勝が決まったら、決勝の合流点から優勝表示までの縦線も赤になる。
      - 決勝は両側からラインが来て共有する縦線が無いため、角は「中心から stepX/2」の
        固定位置を両チーム共通の角とする（通常の対戦の合流区間の長さと揃える）。
        これにより決勝でも、水平区間は固定した角まで、角から中心の合流点までは
@@ -2349,24 +2390,24 @@ function buildExportCanvas(t, bgImg){
        左右でバラバラになり、敗者の赤が中央の合流区間の途中まで食い込んで見える。
        通常の対戦の合流区間の長さ（角→合流点 = stepX/2）に揃えることで、
        決勝も「水平区間は固定した角まで／角から合流点までは勝者だけ赤」という
-       通常の区間ルールで描ける（勝者の赤は合流点から王冠まで伸びる） */
+       通常の区間ルールで描ける（勝者の赤は合流点から優勝表示まで伸びる） */
     junction[finalMatch.id].elbowOff = stepX / 2;
   }
 
   var fj = junction[finalMatch.id];
-  /* 王冠: 決勝の合流点から上向きに縦線を伸ばし、その先端に置く */
-  var CROWN_W = 68, CROWN_H = 42;
-  var crownBaseY = fj.y - 128; /* 王冠の台座の下端y */
-  var crownTopY = crownBaseY - CROWN_H - 8;
+  /* 優勝表示: 決勝の合流点から上向きに縦線を伸ばし、その先端に「優勝」と表示する */
+  var CHAMP_PX = Math.round(frameH * 0.46 * 1.6); /* チーム名より一回り大きい文字サイズ */
+  var champBaseY = fj.y - 128; /* 縦線の先端y（「優勝」の文字の下端の目安） */
+  var champTopY = champBaseY - CHAMP_PX - 10; /* 「優勝」の文字の上端 */
 
-  /* 暗幕パネル: 枠・ボーナス表示・王冠を含む表全体の外形に合わせる */
+  /* 暗幕パネル: 枠・ボーナス表示・優勝表示を含む表全体の外形に合わせる */
   var minFrameY = Infinity, maxFrameY = -Infinity;
   Object.keys(frames).forEach(function(pid){
     minFrameY = Math.min(minFrameY, frames[pid].y - frameH / 2);
     maxFrameY = Math.max(maxFrameY, frames[pid].y + frameH / 2);
   });
   /* パネルの下端は、表の右下に入れる注意書きの分だけ少し伸ばす */
-  drawOverlayPanel(36, Math.min(minFrameY, crownTopY), DW - 36, maxFrameY + 14);
+  drawOverlayPanel(36, Math.min(minFrameY, champTopY), DW - 36, maxFrameY + 14);
 
   /* ===== ライン描画 =====
      各試合について、2本の到来ラインを合流点へ直角ステップで引く。
@@ -2455,35 +2496,24 @@ function buildExportCanvas(t, bgImg){
     }
   });
 
-  /* 王冠への縦線（優勝が決まっていれば赤）と王冠マーク */
+  /* 優勝表示への縦線（優勝が決まっていれば赤）と「優勝」の文字 */
   var champ = Core.championId(t);
   ctx.strokeStyle = champ ? '#d90000' : '#141414';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(fj.x, fj.y);
-  ctx.lineTo(fj.x, crownBaseY);
+  ctx.lineTo(fj.x, champBaseY);
   ctx.stroke();
-  drawCrown(fj.x, crownTopY, CROWN_W, CROWN_H);
-  function drawCrown(cx, ty, w, h){
-    /* Canvasパスで描くベクター王冠。枠と同じ「白地＋太い黒枠」でモノクロ基調に合わせる */
-    var x0 = cx - w / 2, x1 = cx + w / 2;
-    ctx.beginPath();
-    ctx.moveTo(x0, ty + h);
-    ctx.lineTo(x0, ty + h * 0.22);
-    ctx.lineTo(cx - w * 0.26, ty + h * 0.58);
-    ctx.lineTo(cx, ty);
-    ctx.lineTo(cx + w * 0.26, ty + h * 0.58);
-    ctx.lineTo(x1, ty + h * 0.22);
-    ctx.lineTo(x1, ty + h);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(255,255,255,0.94)';
-    ctx.fill();
-    ctx.strokeStyle = '#141414'; ctx.lineWidth = 3.5;
-    ctx.stroke();
-    /* 台座 */
-    ctx.fillStyle = '#141414';
-    ctx.fillRect(x0, ty + h + 3, w, 5);
-  }
+  /* 「優勝」の文字: チーム名と同じ筆文字風フォントで、チーム名より大きく描く。
+     文字色はポイント・ボーナスと同じ扱いにし、暗幕パネルが暗いときは白、
+     白透過のときは濃色にして、どちらの背景でも読めるようにする。
+     赤線は優勝が決まると縦線を通って文字の下まで届く（見せ方は従来通り） */
+  ctx.font = '700 ' + CHAMP_PX + 'px ' + BRUSH_FONT;
+  ctx.fillStyle = lightPanel ? '#141414' : '#ffffff';
+  ctx.shadowColor = lightPanel ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText('優勝', fj.x, champBaseY - 6);
+  ctx.shadowBlur = 0;
 
   /* ===== 名前枠（両端のみ）とボーナス（枠のさらに外側） ===== */
   var namePx = Math.round(frameH * 0.46);
@@ -2780,6 +2810,9 @@ function attachCloudBannerHandlers(){
     if(cloudSession && cloudSession.mode === 'edit' && cloudSession.saveState === 'error'){
       if(!confirm('保存できていない変更があります。一覧へ戻ると変更が失われます。戻りますか？')) return;
     }
+    /* デバウンス中の保存（ロック切り替え直後など）を、セッションを破棄する前に書き切る
+       （ホームボタン・戻るボタンと同じ扱い） */
+    flushCloudSaveIfNeeded();
     renderCloudList();
   });
   var ed = document.getElementById('cloudEditBtn');
@@ -2834,6 +2867,21 @@ function cloudSessionExportData(){
   var data = Core.buildExportData(cloudSession.tournament);
   if(cloudSession.origId) data.tournament.id = cloudSession.origId;
   return data;
+}
+/* クラウド大会の「設定だけ」の変更（暗幕・配置のロック切り替え）をクラウド側へ即時に保存する。
+   saveData() のフックは編集モードでしかクラウド保存しないため、閲覧モードでロックしても
+   セッション限りの変更になってしまい、一覧へ戻ったり開き直したりすると消えてしまう。
+   ロックは「解除するまで永続」が前提なので、ロック切り替えのハンドラからこの関数を呼んで
+   明示的に保存する（編集モードでは通常の保存フローに乗せる） */
+function saveCloudSettingsNow(t){
+  if(typeof cloudSession === 'undefined' || !cloudSession || !t || t.id !== cloudSession.localId) return;
+  if(cloudSession.mode === 'edit'){ doCloudSave(); return; }
+  var cs = cloudSession;
+  cloudFetch('?id=eq.' + encodeURIComponent(cs.cloudId), {
+    method: 'PATCH',
+    headers: {'Prefer': 'return=representation'},
+    body: cloudRowPayload(cs.tournament, cloudSessionExportData())
+  }).catch(function(){ /* 保存に失敗しても、表示上のロック状態はセッション内では維持する */ });
 }
 function doCloudSave(){
   if(!cloudSession || cloudSession.mode !== 'edit') return;
