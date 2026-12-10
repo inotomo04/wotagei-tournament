@@ -204,6 +204,20 @@ input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
 input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
 .bg-preview{width:100%; border-radius:10px; border:1px solid var(--line); margin-top:8px;}
 .export-preview{width:100%; border-radius:10px; border:1px solid var(--line); background:#000;}
+/* 出力プレビュー画面: プレビュー画像を画面上部に固定（sticky）し、下の設定カード群を
+   スクロールしてもプレビューを見ながら設定変更できるようにする。
+   - 親（main#app）いっぱいに広げ、固定中は下のコンテンツが透けないよう背景を持たせる。
+     main の padding（上16px・左右12px）を負マージンで打ち消して端まで広げる。
+   - ヘッダーは position:sticky で高さ63px（padding 12px×2＋ボタン38px＋border 1px）なので、
+     top:63px でその直下に収める（z-index はヘッダーの20より下にする）。
+   - 画像は高さ上限（42vh）を設け、アスペクト比を保ったまま（object-fit:contain）収める。
+     スマホ幅では横幅基準の高さ（約206px）が上限未満になるため、実質そのまま表示される */
+.export-sticky{
+  position:sticky; top:63px; z-index:15;
+  background:var(--bg); border-bottom:1px solid var(--line);
+  margin:-16px -12px 12px; padding:12px 12px 10px;
+}
+.export-sticky .export-preview{display:block; max-height:42vh; object-fit:contain;}
 /* 配置調整ボタン: 連打時のダブルタップズーム抑止（button共通ルールにも指定済み） */
 #mvUp,#mvDown,#mvLeft,#mvRight,#mvReset,#zoomIn,#zoomOut,#layoutLock,#layoutUnlock{touch-action:manipulation;}
 .seg{display:flex; gap:8px;}
@@ -2072,9 +2086,14 @@ function renderExportPreview(){
   exportState.dataURL = canvas.toDataURL('image/png');
   kickBrushFont(t); /* 筆フォントがまだ読み込めていなければ、揃った時点で画像を描き直す */
   setTitle('画像出力：' + t.name);
-  var html = '<div class="card"><h2>出力画像プレビュー（16:9）</h2>' +
+  /* プレビュー画像は .export-sticky で包んで #app 直下の先頭に置き、画面上部に固定する
+     （設定カード群をスクロールしてもプレビューを見ながら変更できるようにするため）。
+     カード内に入れると sticky の可動範囲がカード内に制限されるので、カードの外に出す */
+  var html = '<div class="export-sticky">' +
     '<img class="export-preview" id="exportImg" src="' + exportState.dataURL + '" alt="トーナメント表の出力画像">' +
-    '<div class="muted" style="margin-top:10px;">保存のしかた：下の「共有」ボタンからは、写真への保存やAirDropが選べます。共有が使えない場合は、画像を長押しして「写真に追加」を選ぶとカメラロールに保存できます。そのあとAirDropでMacBookに送って投影してください。</div></div>';
+    '</div>' +
+    '<div class="card"><h2>出力画像プレビュー（16:9）</h2>' +
+    '<div class="muted">保存のしかた：下の「共有」ボタンからは、写真への保存やAirDropが選べます。共有が使えない場合は、画像を長押しして「写真に追加」を選ぶとカメラロールに保存できます。そのあとAirDropでMacBookに送って投影してください。</div></div>';
   /* 背景画像と解像度は、大会の設定画面ではなくこのプレビュー画面でのみ設定する */
   html += '<div class="card"><h2>出力画像の背景</h2>' +
     '<div class="muted">背景画像は出力画像専用です。アップロードすると、横最大1920pxに縮小してJPEGで保存されます（容量対策）。変更するとプレビューにすぐ反映され、設定はこの大会の設定として保存されます。</div>' +
@@ -2431,7 +2450,10 @@ function buildExportCanvas(t, bgImg){
 
   var fj = junction[finalMatch.id];
   /* 優勝表示: 決勝の合流点から上向きに縦線を伸ばし、その先端に「優勝」と表示する */
-  var CHAMP_PX = Math.round(frameH * 0.46 * 1.6); /* チーム名より一回り大きい文字サイズ */
+  /* 「優勝」はせっかくの優勝表示なので強めに大きくする: チーム名の2.2倍。
+     文字は下端（champBaseY）を基準に上へ伸びるため、縦線の長さは従来通りでよい。
+     2.2倍でも最密構成（16チーム＋シード）で決勝の到来ラインや角の縦線には干渉しない */
+  var CHAMP_PX = Math.round(frameH * 0.46 * 2.2); /* 「優勝」の文字サイズ（チーム名の2.2倍） */
   var champBaseY = fj.y - 128; /* 縦線の先端y（「優勝」の文字の下端の目安） */
   var champTopY = champBaseY - CHAMP_PX - 10; /* 「優勝」の文字の上端 */
 
@@ -2539,7 +2561,7 @@ function buildExportCanvas(t, bgImg){
   ctx.moveTo(fj.x, fj.y);
   ctx.lineTo(fj.x, champBaseY);
   ctx.stroke();
-  /* 「優勝」の文字: チーム名と同じ筆文字風フォントで、チーム名より大きく描く。
+  /* 「優勝」の文字: チーム名と同じ筆文字風フォントで、チーム名の2.2倍の大きさで描く。
      文字色はポイント・ボーナスと同じ扱いにし、暗幕パネルが暗いときは白、
      白透過のときは濃色にして、どちらの背景でも読めるようにする。
      赤線は優勝が決まると縦線を通って文字の下まで届く（見せ方は従来通り） */
