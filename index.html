@@ -244,6 +244,16 @@ input[type="range"]{width:100%; accent-color:var(--accent); min-height:36px;}
   margin:-16px -12px 12px; padding:12px 12px 10px;
 }
 .export-sticky .export-preview{display:block; max-height:42vh; object-fit:contain;}
+/* 全画面表示（プロジェクター投影用）: 画面全体を黒で覆い、出力画像だけをアスペクト比を
+   保ったまま最大表示する（アプリのUIや白背景が投影されないようにする）。
+   Fullscreen API が使える環境ではこの要素自体をブラウザ全画面にし、使えない環境
+   （iPhone Safari等）では position:fixed のままで画面全体を覆うフォールバックになる。
+   z-index はモーダル（50）より上、ヘッダー（20）よりも上にして、表示中は画像だけが見える */
+.fs-overlay{
+  position:fixed; inset:0; z-index:60; background:#000; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+}
+.fs-overlay img{width:100%; height:100%; object-fit:contain; display:block;}
 /* 配置調整ボタン: 連打時のダブルタップズーム抑止（button共通ルールにも指定済み） */
 #mvUp,#mvDown,#mvLeft,#mvRight,#mvReset,#zoomIn,#zoomOut,#layoutLock,#layoutUnlock{touch-action:manipulation;}
 .seg{display:flex; gap:8px;}
@@ -2155,6 +2165,7 @@ function renderExportPreview(){
      カード内に入れると sticky の可動範囲がカード内に制限されるので、カードの外に出す */
   var html = '<div class="export-sticky">' +
     '<img class="export-preview" id="exportImg" src="' + exportState.dataURL + '" alt="トーナメント表の出力画像">' +
+    '<div class="row" style="margin-top:8px;"><span class="muted" style="font-size:12px;">PCでそのままプロジェクターに投影できます</span><div class="spacer"></div><button class="btn" id="eFullscreen" type="button">全画面で表示</button></div>' +
     '</div>' +
     '<div class="card"><h2>出力画像プレビュー（16:9）</h2>' +
     '<div class="muted">保存のしかた：下の「共有」ボタンからは、写真への保存やAirDropが選べます。共有が使えない場合は、画像を長押しして「写真に追加」を選ぶとカメラロールに保存できます。そのあとAirDropでMacBookに送って投影してください。</div></div>';
@@ -2201,6 +2212,7 @@ function renderExportPreview(){
     '<button class="btn primary" id="eShare">共有（保存・AirDrop）</button></div></div>';
   app.innerHTML = html;
   document.getElementById('eBack').addEventListener('click', function(){ renderTournament(t.id); });
+  document.getElementById('eFullscreen').addEventListener('click', function(){ showExportFullscreen(); });
   document.getElementById('eShare').addEventListener('click', async function(){
     try{
       var blob = await new Promise(function(res){ exportState.canvas.toBlob(res, 'image/png'); });
@@ -2342,6 +2354,66 @@ function refreshExportImage(){
   saveData();
   kickBrushFont(t); /* 筆フォントがまだ読み込めていなければ、揃った時点で画像を描き直す */
 }
+/* ================= 全画面表示（プロジェクター投影用） =================
+   現在のプレビュー画像（出力用キャンバスから生成した dataURL）を画面いっぱいに表示する。
+   表示する画像は、ボタンを押した時点の exportState.dataURL（＝最新プレビューの内容。
+   解像度・配置・暗幕などの変更は refreshExportImage で dataURL ごと更新されるため、
+   常に最新のプレビューと一致する）。
+   - Fullscreen API が使える環境（PC等）では、オーバーレイ要素をブラウザ全画面にする。
+   - 使えない環境（iPhone Safari等）では、画面全体を覆う fixed オーバーレイだけで表示する。
+   どちらの方式でも、画像のタップ/クリックで閉じて通常のプレビュー画面に戻る。
+   Escキーでも閉じられる（ブラウザ全画面中は Esc で全画面が解除され、
+   fullscreenchange に追随してオーバーレイも閉じる） */
+var fsOverlayEl = null;
+function showExportFullscreen(){
+  if(!exportState || !exportState.dataURL) return;
+  hideExportFullscreen(); /* 二重に開かないようにする */
+  var ov = document.createElement('div');
+  ov.className = 'fs-overlay';
+  ov.id = 'fsOverlay';
+  var img = document.createElement('img');
+  img.src = exportState.dataURL;
+  img.alt = 'トーナメント表の出力画像（全画面表示）';
+  ov.appendChild(img);
+  ov.addEventListener('click', function(){ hideExportFullscreen(); });
+  document.body.appendChild(ov);
+  fsOverlayEl = ov;
+  try{
+    var req = ov.requestFullscreen || ov.webkitRequestFullscreen;
+    if(req){
+      var p = req.call(ov);
+      /* 全画面が拒否された場合（権限・操作条件など）は、fixed オーバーレイ表示のまま継続する */
+      if(p && typeof p.catch === 'function') p.catch(function(){});
+    }
+  }catch(e){ /* 全画面にできなくてもオーバーレイ表示は継続する */ }
+}
+function hideExportFullscreen(){
+  if(fsOverlayEl){
+    fsOverlayEl.remove();
+    fsOverlayEl = null;
+  }
+  try{
+    var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if(fsEl){
+      if(document.exitFullscreen) document.exitFullscreen();
+      else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
+    }
+  }catch(e){}
+}
+/* ブラウザ全画面が Esc 等で解除されたら、オーバーレイも閉じて通常表示に戻す */
+function onFullscreenChange(){
+  if(fsOverlayEl && !(document.fullscreenElement || document.webkitFullscreenElement)){
+    hideExportFullscreen();
+  }
+}
+document.addEventListener('fullscreenchange', onFullscreenChange);
+document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+/* フォールバック表示（fixed オーバーレイのみ）でも Esc で戻れるようにする。
+   ブラウザ全画面中は Esc の keydown がページに届かないため、その場合は上の
+   fullscreenchange 側で閉じる */
+document.addEventListener('keydown', function(e){
+  if(fsOverlayEl && (e.key === 'Escape' || e.key === 'Esc')) hideExportFullscreen();
+});
 function buildExportCanvas(t, bgImg){
   var W = (t.settings.resolution === 3840) ? 3840 : 1920;
   var H = (t.settings.resolution === 3840) ? 2160 : 1080;
