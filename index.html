@@ -4,8 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>ヲタ芸トーナメント管理</title>
-<!-- 出力画像のチーム名・優勝表示に使う筆フォント（Yuji Syuku）を Google Fonts から読み込む。
-     読み込めない環境（オフライン等）では、Canvas 側のフォントスタックで従来の端末フォントに代替する -->
+<!-- 出力画像のチーム名・優勝表示に使う筆フォント:
+     本命は「衡山毛筆フォント行書」（fonts/kouzan-gyousho.woff2 を @font-face で自前配信し、
+     プレビューを開いたときだけ document.fonts.load で読み込む）。
+     読み込めない環境（オフライン等）では Yuji Syuku（Google Fonts）、
+     それも無ければ Canvas 側のフォントスタックで端末フォントに代替する -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Yuji+Syuku&display=swap" rel="stylesheet">
@@ -16,6 +19,16 @@
 try{ if(typeof history !== 'undefined' && 'scrollRestoration' in history){ history.scrollRestoration = 'manual'; } }catch(e){}
 </script>
 <style>
+/* 出力画像専用の筆フォント「衡山毛筆フォント行書」（サブセット済み woff2 を自前配信）。
+   画面内の通常テキストでは使わないため、この宣言だけではダウンロードは始まらず、
+   出力プレビューを開いて document.fonts.load が呼ばれた時点で初めて読み込まれる */
+@font-face{
+  font-family:'Kouzan Gyousho';
+  src:url('fonts/kouzan-gyousho.woff2') format('woff2');
+  font-weight:400;
+  font-style:normal;
+  font-display:swap;
+}
 :root{
   --bg:#101827; --panel:#1b2638; --panel2:#232f47; --line:#344258;
   --accent:#72a7ff; --accent2:#ffb454; --text:#eef3fa; --muted:#aab6c8;
@@ -946,7 +959,8 @@ function renderHome(feedback){
   if(feedback && feedback.error) feedbackHtml = '<div class="error">' + esc(feedback.error) + '</div>';
   else if(feedback && feedback.notice) feedbackHtml = '<div class="notice">' + esc(feedback.notice) + '</div>';
   var html = installBtn + feedbackHtml + '<div class="card"><div class="row"><div><h2>大会一覧</h2>' +
-    '<div class="muted">保存済みの大会は ' + DB.tournaments.length + ' 件です。</div></div><div class="spacer"></div>' +
+    '<div class="muted">保存済みの大会は ' + DB.tournaments.length + ' 件です。</div>' +
+    '<div class="muted" id="cloudCountLine"></div></div><div class="spacer"></div>' +
     '<button class="btn" id="btnCloudList">☁ クラウドの大会一覧</button>' +
     '<button class="btn" id="btnImport">データを読み込む</button>' +
     '<input type="file" id="importFile" accept=".json,application/json" style="display:none;">' +
@@ -980,6 +994,26 @@ function renderHome(feedback){
   });
   app.querySelectorAll('[data-menu]').forEach(function(b){
     b.addEventListener('click', function(){ openTournamentMenu(b.getAttribute('data-menu')); });
+  });
+  refreshHomeCloudCount(); /* クラウドの大会件数を非同期で取得して下の行に表示する */
+}
+
+/* ホームを表示するたびに、クラウドの大会件数だけを軽く取得して
+   「保存済みの大会は○件です。」の下の行（#cloudCountLine）に表示する。
+   件数だけが分かればよいので大会データ本体は取得せず、PostgREST の集計（select=count）を使う。
+   取得に失敗した場合（オフライン等）は行を表示せず、ホームの表示・操作は妨げない */
+function refreshHomeCloudCount(){
+  var el = document.getElementById('cloudCountLine');
+  if(!el) return;
+  if(typeof fetch !== 'function') return; /* 通信APIが無い環境では何もしない */
+  cloudFetch('?select=count').then(function(rows){
+    var el2 = document.getElementById('cloudCountLine');
+    if(!el2) return; /* すでに別画面へ遷移していたら何もしない */
+    var n = (rows && rows.length && typeof rows[0].count === 'number') ? rows[0].count : null;
+    el2.textContent = (n === null) ? '' : 'クラウドの大会は ' + n + ' 件です。';
+  }).catch(function(){
+    var el2 = document.getElementById('cloudCountLine');
+    if(el2) el2.textContent = '';
   });
 }
 
@@ -2008,9 +2042,11 @@ function ensureLayout(t){
   if(typeof L.locked !== 'boolean') L.locked = false;
   return L;
 }
-/* 出力画像の筆フォント（Yuji Syuku / Google Fonts）の読み込み待ち。
+/* 出力画像の筆フォント（衡山毛筆フォント行書 / @font-face で自前配信）の読み込み待ち。
    実際に使う文字列（全チーム名＋「優勝」）を指定して document.fonts.load を呼ぶことで、
    必要なグリフが揃ってから描画でき、出力画像に Web フォントが当たる。
+   @font-face の宣言だけではダウンロードは始まらないため、フォントファイルが
+   読み込まれるのはこの処理が走る出力プレビューの表示時だけになる（通常画面は重くならない）。
    - 読み込みに成功したら brushFontReady を立て、表示中のプレビューがあれば描き直す
      （タイムアウト後に裏で読み込みが完了した場合も、プレビューへ自動で反映する）。
    - 失敗・タイムアウト・Font Loading API 非対応の場合は false で解決し、
@@ -2034,9 +2070,9 @@ function ensureBrushFont(t){
   }
   var loadPromise;
   try{
-    loadPromise = document.fonts.load('40px "Yuji Syuku"', brushSampleText(t)).then(function(){
+    loadPromise = document.fonts.load('40px "Kouzan Gyousho"', brushSampleText(t)).then(function(){
       var ok = true;
-      try{ if(typeof document.fonts.check === 'function') ok = document.fonts.check('40px "Yuji Syuku"'); }catch(e){ ok = true; }
+      try{ if(typeof document.fonts.check === 'function') ok = document.fonts.check('40px "Kouzan Gyousho"'); }catch(e){ ok = true; }
       if(ok){
         brushFontReady = true;
         /* 読み込み完了時点でプレビュー表示中なら、フォントを当てて描き直す */
@@ -2297,10 +2333,23 @@ function buildExportCanvas(t, bgImg){
        配置変換（移動・拡縮）の中で描く（下の drawOverlayPanel 参照） */
   }
   /* 大会名・日程・優勝者は画像に表示しない（仕様）。トーナメント表そのものだけを描く */
-  /* 筆フォント: 先頭の Yuji Syuku は Google Fonts から読み込む Web フォント（head の link）。
-     読み込めなかった場合は後続の端末フォントで代替する。ウェイトはノーマル（400）で描き、
-     合成ボールド等の太字化はしない（ユーザーの決定） */
-  var BRUSH_FONT = '"Yuji Syuku","Kaisei Decol","Kaiti SC","STKaiti","YuKyokasho","Hiragino Mincho ProN",serif';
+  /* 筆フォント: 先頭の Kouzan Gyousho は「衡山毛筆フォント行書」（@font-face で自前配信）。
+     読み込めなかった場合は Yuji Syuku（Google Fonts）、後続の端末フォントで代替する。
+     ウェイトはノーマル（400）のまま。太字化は font-weight ではなく、
+     同色の細い輪郭描画（strokeText）を重ねる「極弱の太字化」で行う（下の brushText） */
+  var BRUSH_FONT = '"Kouzan Gyousho","Yuji Syuku","Kaisei Decol","Kaiti SC","STKaiti","YuKyokasho","Hiragino Mincho ProN",serif';
+  /* 筆文字の描画: 塗り（fillText）の下に同色の細い輪郭（strokeText）を重ねて極弱に太らせる。
+     輪郭の太さはフォントサイズの約3%で、輪郭は中心から内外に半分ずつ広がるため、
+     塗りを上に重ねると外側への膨らみは約1.5%になる。角が尖らないよう lineJoin は round にする */
+  function brushText(text, x, y, px){
+    var prevJoin = ctx.lineJoin;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = px * 0.03;
+    ctx.strokeText(text, x, y);
+    ctx.fillText(text, x, y);
+    ctx.lineJoin = prevJoin;
+  }
   /* 配置調整（プレビューで保存された X/Y/拡大率）を背景に対して適用する */
   var L = (t.settings.layout && typeof t.settings.layout === 'object') ? t.settings.layout : {dx:0, dy:0, scale:1};
   ctx.save();
@@ -2569,7 +2618,7 @@ function buildExportCanvas(t, bgImg){
   ctx.fillStyle = lightPanel ? '#141414' : '#ffffff';
   ctx.shadowColor = lightPanel ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 4;
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText('優勝', fj.x, champBaseY - 6);
+  brushText('優勝', fj.x, champBaseY - 6, CHAMP_PX);
   ctx.shadowBlur = 0;
 
   /* ===== 名前枠（両端のみ）とボーナス（枠のさらに外側） ===== */
@@ -2584,11 +2633,11 @@ function buildExportCanvas(t, bgImg){
     ctx.beginPath();
     ctx.rect(x, f.y - frameH / 2, FRAME_W, frameH);
     ctx.fill(); ctx.stroke();
-    /* チーム名（中央寄せ・黒・筆文字風フォント） */
+    /* チーム名（中央寄せ・黒・筆文字風フォント＋極弱の太字化） */
     ctx.fillStyle = '#111111';
     ctx.font = '400 ' + namePx + 'px ' + BRUSH_FONT;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(truncateText(ctx, entrantName(t, pid), FRAME_W - 24), x + FRAME_W / 2, f.y + 1);
+    brushText(truncateText(ctx, entrantName(t, pid), FRAME_W - 24), x + FRAME_W / 2, f.y + 1, namePx);
     /* ボーナス: 出力時点の現在所持数を、枠のさらに外側（端側）に表示する。0個も表示。
        暗幕が白透過のときは暗い文字色に切り替えて読めるようにする */
     ctx.font = '15px sans-serif';
