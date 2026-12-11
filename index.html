@@ -141,6 +141,8 @@ input[type="text"],input[type="number"],input[type="date"],select{
   border-radius:10px; padding:11px 12px; font-size:16px; min-height:44px;
 }
 input:focus,select:focus{outline:2px solid var(--accent); outline-offset:0;}
+/* ロック中（ポイント修正モーダル等）の入力欄: 現在の値は読めるまま、編集できないことを示す */
+input:disabled,select:disabled{opacity:.65; cursor:default;}
 .error{background:#3d1f24; border:1px solid var(--danger); color:#ffb3b3; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.6; margin-bottom:12px; white-space:pre-line;}
 .notice{background:#1d3049; border:1px solid var(--accent); color:#cfe2ff; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.6; margin-bottom:12px;}
 .champ{
@@ -1838,20 +1840,43 @@ function openScoreModal(tid, matchId){
     return;
   }
   var roundName = Core.groupName(m.group, t.groups.length);
-  var html = '<h2>' + esc(roundName) + '：ポイント入力</h2>' +
+  /* 入力済みポイントの修正・削除は誤操作防止のためロック状態で開き、
+     「ロックを解除」を押してからでないと変更できない（合言葉はなし）。
+     初回入力（未入力の対戦）は従来通りロックなしでそのまま入力できる。
+     ロック解除状態はこのモーダルを開いている間だけ有効で、閉じて開き直すと再びロックされる */
+  var isCorrection = (m.scoreA !== null || m.scoreB !== null);
+  var locked = isCorrection;
+  var dis = locked ? ' disabled' : '';
+  var html = '<h2>' + esc(roundName) + '：' + (isCorrection ? 'ポイント修正' : 'ポイント入力') + '</h2>' +
+    (isCorrection
+      ? '<div class="notice" id="scoreLockNote">🔒 入力済みのポイントはロックされています。修正・削除するにはロックを解除してください。</div>' +
+        '<div class="row" style="margin-bottom:12px;"><button class="btn lock-btn is-locked" id="scoreUnlock">🔒 ロックを解除</button></div>'
+      : '') +
     '<label class="field"><span>' + esc(entrantDisplayName(t, p[0])) + ' のポイント</span>' +
-    '<input type="number" id="scoreA" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="' + (m.scoreA === null ? '' : m.scoreA) + '"></label>' +
+    '<input type="number" id="scoreA" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="' + (m.scoreA === null ? '' : m.scoreA) + '"' + dis + '></label>' +
     '<label class="field"><span>' + esc(entrantDisplayName(t, p[1])) + ' のポイント</span>' +
-    '<input type="number" id="scoreB" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="' + (m.scoreB === null ? '' : m.scoreB) + '"></label>' +
+    '<input type="number" id="scoreB" inputmode="numeric" pattern="[0-9]*" min="0" step="1" value="' + (m.scoreB === null ? '' : m.scoreB) + '"' + dis + '></label>' +
     '<div class="error" id="scoreErr" style="display:none;"></div>' +
     '<div class="muted">ポイントが高い方が勝者になります。</div>' +
     '<div class="actions"><button class="btn" id="scoreCancel">キャンセル</button>' +
-    '<button class="btn primary" id="scoreOk">決定</button></div>' +
-    (m.scoreA !== null ? '<div class="actions"><button class="btn danger" id="scoreDelete">ポイントを削除</button></div>' : '');
+    '<button class="btn primary" id="scoreOk"' + dis + '>決定</button></div>' +
+    (isCorrection ? '<div class="actions"><button class="btn danger" id="scoreDelete"' + dis + '>ポイントを削除</button></div>' : '');
   openModal(html);
   document.getElementById('scoreCancel').addEventListener('click', closeModal);
+  var unlockBtn = document.getElementById('scoreUnlock');
+  if(unlockBtn) unlockBtn.addEventListener('click', function(){
+    locked = false;
+    ['scoreA', 'scoreB', 'scoreOk', 'scoreDelete'].forEach(function(id){
+      var el = document.getElementById(id);
+      if(el) el.disabled = false;
+    });
+    var note = document.getElementById('scoreLockNote');
+    if(note) note.textContent = '🔓 ロックを解除しました。ポイントを修正・削除できます。';
+    unlockBtn.remove();
+  });
   var delBtn = document.getElementById('scoreDelete');
   if(delBtn) delBtn.addEventListener('click', function(){
+    if(locked) return;
     if(Core.downstreamWithScores(t, matchId).length > 0){
       if(!confirm('この対戦のポイントを削除すると、先の対戦結果がリセットされますがよいですか？')){
         return; /* 削除しない */
@@ -1864,6 +1889,7 @@ function openScoreModal(tid, matchId){
     renderTournament(tid);
   });
   document.getElementById('scoreOk').addEventListener('click', function(){
+    if(locked) return;
     var aVal = document.getElementById('scoreA').value;
     var bVal = document.getElementById('scoreB').value;
     var err = document.getElementById('scoreErr');
